@@ -1,0 +1,63 @@
+# Sistema Cuantitativo de Portafolios v1 — configuración central
+# Supuestos por defecto (Fernando puede cambiarlos): capital ilustrativo,
+# perfil moderado, costos 5 bps + slippage 5 bps.
+seed: 20261229
+capital_usd: 100000
+profile_default: moderado
+history_start: "2010-01-01"
+estimation_years: 5          # ventana para mu/covarianza del portafolio actual
+backtest_min_history_years: 3
+transaction_cost_bps: 5
+slippage_bps: 5
+risk_free_fallback: 0.04     # si ^IRX no se puede descargar (supuesto etiquetado)
+mc_paths: 50000
+mc_block_days: 10
+constraints:
+  max_weight_stock: 0.20
+  max_weight_etf: 0.35
+  sector_cap_stocks: 0.40    # sobre grupos sectoriales de acciones
+profiles:                    # aversión al riesgo lambda en U = mu - lambda/2 * var
+  conservador: 20.0
+  moderado: 8.0
+  agresivo: 3.0
+etfs: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV, XLP, XLU, GLD, TLT, IEF, SHY, VNQ, EFA, EEM, DBC]
+stocks: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH, XOM, COST,
+         HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO, ACN, MCD, LIN]
+benchmarks: [SPY, QQQ]
+context_series: ["^VIX", "^TNX", "^IRX"]
+sectors:
+  AAPL: Tecnologia
+  MSFT: Tecnologia
+  NVDA: Tecnologia
+  AVGO: Tecnologia
+  CSCO: Tecnologia
+  ACN: Tecnologia
+  AMZN: Consumo discrecional
+  GOOGL: Comunicacion
+  META: Comunicacion
+  BRK-B: Financiero
+  JPM: Financiero
+  V: Financiero
+  MA: Financiero
+  BAC: Financiero
+  UNH: Salud
+  JNJ: Salud
+  ABBV: Salud
+  MRK: Salud
+  XOM: Energia
+  CVX: Energia
+  COST: Consumo basico
+  WMT: Consumo basico
+  PG: Consumo basico
+  PEP: Consumo basico
+  KO: Consumo basico
+  HD: Consumo discrecional
+  MCD: Consumo discrecional
+  LIN: Materiales
+timing:                      # oportunidad de compra (priors, NO optimizados en muestra)
+  hmm_states: 3
+  weights: {tendencia: 0.25, contrarian: 0.20, regimen: 0.25, estres: 0.20, estacionalidad: 0.10}
+  regime_points: [85, 55, 30]   # calma / transición / estrés
+  seasonality_shrink_k: 24
+  score_start: "2013-01-01"
+  extra_series: ["^VIX3M", "HYG", "LQD", "DX-Y.NYB", "CL=F", "^FVX"]

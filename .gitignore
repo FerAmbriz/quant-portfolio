@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+data/raw/
+data/clean/
+reports/*/charts/
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

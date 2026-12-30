@@ -1,0 +1,160 @@
+"""Optimizadores de portafolio (scipy SLSQP con gradientes analíticos).
+
+Long-only, totalmente invertido, topes por activo y por sector (acciones).
+HRP implementado según López de Prado (2016).
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from scipy.cluster.hierarchy import linkage
+from scipy.optimize import minimize
+from scipy.spatial.distance import squareform
+
+
+def _bounds(tickers, cfg):
+    etfs = set(cfg["etfs"])
+    return [(0.0, cfg["constraints"]["max_weight_etf"] if t in etfs
+             else cfg["constraints"]["max_weight_stock"]) for t in tickers]
+
+
+def _sector_constraints(tickers, cfg):
+    cap = cfg["constraints"]["sector_cap_stocks"]
+    sectors = cfg.get("sectors", {})
+    cons = []
+    for sec in sorted(set(sectors.values())):
+        idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
+        if len(idx) > 1:
+            cons.append({"type": "ineq",
+                         "fun": lambda w, idx=idx: cap - w[idx].sum(),
+                         "jac": lambda w, idx=idx: -np.isin(np.arange(len(w)), idx).astype(float)})
+    return cons
+
+
+def _solve(obj, jac, n, tickers, cfg):
+    cons = [{"type": "eq", "fun": lambda w: w.sum() - 1,
+             "jac": lambda w: np.ones_like(w)}] + _sector_constraints(tickers, cfg)
+    res = minimize(obj, np.full(n, 1 / n), jac=jac, bounds=_bounds(tickers, cfg),
+                   constraints=cons, method="SLSQP",
+                   options={"maxiter": 500, "ftol": 1e-10})
+    w = np.clip(res.x, 0, None)
+    return w / w.sum()
+
+
+def min_variance(mu, cov, tickers, cfg):
+    S = cov.values
+    return _solve(lambda w: w @ S @ w, lambda w: 2 * S @ w, len(tickers), tickers, cfg)
+
+
+def max_sharpe(mu, cov, tickers, cfg, rf):
+    S, m = cov.values, mu.values - rf
+    def obj(w):
+        return -(w @ m) / np.sqrt(w @ S @ w)
+    def jac(w):
+        v = w @ S @ w
+        return -(m * np.sqrt(v) - (w @ m) * (S @ w) / np.sqrt(v)) / v
+    return _solve(obj, jac, len(tickers), tickers, cfg)
+
+
+def utility(mu, cov, tickers, cfg, lam, gamma=0.03):
+    """Utilidad media-varianza + regularización de entropía (gamma) para
+    evitar concentraciones extremas por error de estimación."""
+    S, m = cov.values, mu.values
+    eps = 1e-10
+    return _solve(
+        lambda w: -(w @ m - lam / 2 * w @ S @ w - gamma * np.sum(w * np.log(w + eps))),
+        lambda w: -(m - lam * S @ w - gamma * (np.log(w + eps) + 1)),
+        len(tickers), tickers, cfg)
+
+
+def risk_parity(mu, cov, tickers, cfg):
+    S = cov.values
+    def obj(w):
+        rc = w * (S @ w)
+        return np.sum((rc - rc.mean()) ** 2)
+    def jac(w):
+        rc = w * (S @ w)
+        d = 2 * (rc - rc.mean())
+        return d * (S @ w) + S @ (d * w) - d.mean() * (S @ w) - S @ (np.full_like(w, d.mean()) * w)
+    return _solve(obj, jac, len(tickers), tickers, cfg)
+
+
+def max_diversification(mu, cov, tickers, cfg):
+    S = cov.values
+    vols = np.sqrt(np.diag(S))
+    def obj(w):
+        return -(w @ vols) / np.sqrt(w @ S @ w)
+    def jac(w):
+        v = w @ S @ w
+        return -(vols * np.sqrt(v) - (w @ vols) * (S @ w) / np.sqrt(v)) / v
+    return _solve(obj, jac, len(tickers), tickers, cfg)
+
+
+def equal_weight(mu, cov, tickers, cfg):
+    return np.full(len(tickers), 1 / len(tickers))
+
+
+def _quasi_diag(link):
+    link = link.astype(int)
+    sort_ix = pd.Series([link[-1, 0], link[-1, 1]])
+    num_items = link[-1, 3]
+    while sort_ix.max() >= num_items:
+        sort_ix.index = range(0, len(sort_ix) * 2, 2)
+        df0 = sort_ix[sort_ix >= num_items]
+        i, j = df0.index, df0.values - num_items
+        sort_ix[i] = link[j, 0]
+        sort_ix = pd.concat([sort_ix, pd.Series(link[j, 1], index=i + 1)]).sort_index()
+        sort_ix.index = range(len(sort_ix))
+    return sort_ix.tolist()
+
+
+def hrp(mu, cov, tickers, cfg):
+    corr = cov / np.outer(np.sqrt(np.diag(cov)), np.sqrt(np.diag(cov)))
+    dist = np.sqrt(np.clip((1 - corr.values) / 2, 0, None))
+    np.fill_diagonal(dist, 0)
+    link = linkage(squareform(dist, checks=False), method="single")
+    order = _quasi_diag(link)
+    w = pd.Series(1.0, index=order)
+    clusters = [order]
+    while clusters:
+        clusters = [c[k:k + len(c) // 2] if k == 0 else c[len(c) // 2:]
+                    for c in clusters if len(c) > 1 for k in (0, 1)]
+        for i in range(0, len(clusters), 2):
+            c1, c2 = clusters[i], clusters[i + 1]
+            def cvar(c):
+                sub = cov.values[np.ix_(c, c)]
+                iv = 1 / np.diag(sub)
+                iv /= iv.sum()
+                return float(iv @ sub @ iv)
+            alpha = 1 - cvar(c1) / (cvar(c1) + cvar(c2))
+            w[c1] *= alpha
+            w[c2] *= 1 - alpha
+    out = np.zeros(len(tickers))
+    out[w.index.values] = w.values
+    # aplicar topes por activo con redistribución simple iterativa
+    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
+    for _ in range(50):
+        excess = np.clip(out - caps, 0, None).sum()
+        if excess < 1e-10:
+            break
+        out = np.minimum(out, caps)
+        room = caps - out
+        out += excess * room / room.sum()
+    return out / out.sum()
+
+
+OPTIMIZERS = {
+    "min_varianza": min_variance,
+    "max_sharpe": lambda mu, cov, t, cfg, rf=0.04: max_sharpe(mu, cov, t, cfg, rf),
+    "risk_parity": risk_parity,
+    "hrp": hrp,
+    "max_diversificacion": max_diversification,
+    "equal_weight": equal_weight,
+}
+
+
+def portfolio_stats(w, mu, cov, rf):
+    ret = float(w @ mu.values)
+    vol = float(np.sqrt(w @ cov.values @ w))
+    return {"ret_esperado_anual": ret, "vol_anual": vol,
+            "sharpe_esperado": (ret - rf) / vol if vol else np.nan}

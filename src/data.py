@@ -1,0 +1,120 @@
+"""Ingesta y validación de datos (Yahoo Finance chart API, sin clave).
+
+Cachea JSON crudo con timestamp de descarga; precios ajustados (adjclose)
+incorporan dividendos y splits. Sin look-ahead: solo datos hasta la fecha
+de descarga; cada corrida registra la fecha de corte.
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "data" / "raw"
+CLEAN = ROOT / "data" / "clean"
+
+
+def _fetch_one(ticker: str, start: str) -> dict:
+    p1 = int(pd.Timestamp(start, tz="UTC").timestamp())
+    p2 = int(time.time())
+    q = urllib.parse.urlencode(
+        {"period1": p1, "period2": p2, "interval": "1d", "events": "div,splits"}
+    )
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?{q}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def fetch_ticker(ticker: str, start: str, max_age_hours: float = 20.0) -> pd.DataFrame:
+    RAW.mkdir(parents=True, exist_ok=True)
+    cache = RAW / f"{ticker.replace('^', '_')}.json"
+    payload = None
+    if cache.exists():
+        age_h = (time.time() - cache.stat().st_mtime) / 3600
+        if age_h < max_age_hours:
+            payload = json.loads(cache.read_text())
+    if payload is None:
+        last_err = None
+        for attempt in range(4):  # backoff ante rate-limit
+            try:
+                payload = _fetch_one(ticker, start)
+                break
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                time.sleep(2 ** attempt * 2)
+        if payload is None:
+            if cache.exists():  # usar cache viejo antes que fallar
+                payload = json.loads(cache.read_text())
+            else:
+                raise RuntimeError(f"Sin datos para {ticker}: {last_err}")
+        cache.write_text(json.dumps(payload))
+    res = payload["chart"]["result"][0]
+    ts = pd.to_datetime(res["timestamp"], unit="s", utc=True).tz_convert("America/New_York").normalize().tz_localize(None)
+    quote = res["indicators"]["quote"][0]
+    adj = res["indicators"].get("adjclose", [{}])[0].get("adjclose")
+    df = pd.DataFrame(
+        {
+            "open": quote.get("open"), "high": quote.get("high"),
+            "low": quote.get("low"), "close": quote.get("close"),
+            "volume": quote.get("volume"),
+            "adjclose": adj if adj is not None else quote.get("close"),
+        },
+        index=ts,
+    )
+    df.index.name = "date"
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def load_universe(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Devuelve (precios ajustados, precios cierre, contexto, reporte de validación)."""
+    tickers = cfg["etfs"] + cfg["stocks"]
+    adj, close, report = {}, {}, {}
+    for t in tickers:
+        df = fetch_ticker(t, cfg["history_start"])
+        adj[t], close[t] = df["adjclose"], df["close"]
+        r = df["adjclose"].pct_change()
+        report[t] = {
+            "rows": int(df["adjclose"].notna().sum()),
+            "first": str(df["adjclose"].first_valid_index().date()),
+            "last": str(df["adjclose"].last_valid_index().date()),
+            "missing_in_span": int(df["adjclose"].loc[df["adjclose"].first_valid_index():].isna().sum()),
+            "outliers_abs_ret_gt_35pct": int((r.abs() > 0.35).sum()),
+            "nonpositive_prices": int((df["adjclose"] <= 0).sum()),
+        }
+        time.sleep(0.15)
+    prices = pd.DataFrame(adj).sort_index()
+    # excluir barra del día en curso (incompleta) si el mercado no cerró
+    now_ny = pd.Timestamp.now(tz="America/New_York")
+    if len(prices) and prices.index[-1].date() == now_ny.date() and now_ny.hour < 16:
+        prices = prices.iloc[:-1]
+    closes = pd.DataFrame(close).sort_index().reindex(prices.index)
+    ctx = {}
+    for t in cfg["context_series"]:
+        try:
+            ctx[t] = fetch_ticker(t, cfg["history_start"])["close"]
+        except Exception as e:  # noqa: BLE001
+            report[t] = {"error": str(e)}
+    context = pd.DataFrame(ctx).sort_index()
+    CLEAN.mkdir(parents=True, exist_ok=True)
+    prices.to_csv(CLEAN / "adjclose.csv")
+    closes.to_csv(CLEAN / "close.csv")
+    context.to_csv(CLEAN / "context.csv")
+    meta = {
+        "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
+        "as_of": str(prices.index.max().date()),
+        "validation": report,
+    }
+    (CLEAN / "fetch_meta.json").write_text(json.dumps(meta, indent=1))
+    return prices, closes, context, meta
+
+
+def daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
+    return prices.pct_change().replace([np.inf, -np.inf], np.nan)
