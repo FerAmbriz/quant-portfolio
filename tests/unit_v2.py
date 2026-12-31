@@ -65,6 +65,17 @@ def test_alineacion_cobertura():
     assert a["per_ticker"]["A"]["rows"] == 10
 
 
+def test_recorte_cola_incompleta():
+    """Regresión 2026-12-31: TIP descargado después traía un día extra y
+    el panel quedaba con una fila casi vacía que vaciaba el universo."""
+    from src.data import trim_incomplete_tail
+    idx = pd.bdate_range("2026-12-28", periods=4)
+    prices = pd.DataFrame({"SPY": [1.0, 2.0, 3.0, None],
+                           "TIP": [1.0, 2.0, 3.0, 4.0]}, index=idx)
+    out = trim_incomplete_tail(prices)
+    assert len(out) == 3 and out.index[-1] == idx[2]
+
+
 def test_topes_consolidados_sector_y_clase():
     """XLK + acciones tech comparten tope sectorial 40% (en v1 podían
     sumar 75%); la clase equity no pasa de 95% aunque mu la favorezca."""
@@ -122,6 +133,118 @@ def test_hrp_respeta_topes_consolidados():
         assert w[idx].sum() <= cap + 1e-6, f"HRP viola {name}"
     assert ((w == 0) | (w >= 0.01 - 1e-9)).all()
 
+
+# --- Fase 2: priors, BL, tanh, MP, híbridos, PCA --------------------------
+
+def _retornos_sinteticos(tickers, n=756, seed=3):
+    rng = np.random.default_rng(seed)
+    factor = rng.normal(0.0004, 0.01, (n, 1))
+    X = factor + rng.normal(0, 0.008, (n, len(tickers)))
+    return pd.DataFrame(X, columns=tickers,
+                        index=pd.bdate_range("2020-01-01", periods=n))
+
+
+def test_priors_por_clase():
+    from src.covariance import class_priors
+    prior = class_priors(["SPY", "SHY", "TLT", "GLD", "DBC", "TIP", "AAPL"],
+                         CFG, rf=0.04)
+    assert abs(prior["SPY"] - 0.09) < 1e-12       # rf+5pp equity
+    assert abs(prior["AAPL"] - 0.09) < 1e-12
+    assert abs(prior["SHY"] - 0.05) < 1e-12       # rf+1pp bonds
+    assert abs(prior["TIP"] - 0.05) < 1e-12
+    assert abs(prior["TLT"] - 0.055) < 1e-12      # rf+1.5pp long
+    assert abs(prior["GLD"] - 0.045) < 1e-12      # rf+0.5pp oro/commod
+    assert abs(prior["DBC"] - 0.045) < 1e-12
+
+
+def test_tanh_monotona_y_acotada():
+    from src.covariance import soft_compress
+    mu = pd.Series([-0.50, -0.02, 0.05, 0.16, 0.80])
+    out = soft_compress(mu, center=0.08, scale=0.08)
+    assert out.is_monotonic_increasing and out.nunique() == len(mu)
+    assert out.between(0.0, 0.16).all()           # centro ± escala
+    assert abs(out.iloc[2] - (0.08 + 0.08 * np.tanh(-0.03 / 0.08))) < 1e-12
+    # sin apilar en el borde como el clip: valores distintos, salidas distintas
+    assert out.iloc[-1] < 0.16 and out.iloc[0] > 0.0
+
+
+def test_bl_sin_views_es_pi():
+    from src.covariance import black_litterman, reference_weights
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK"]
+    cov = _cov_sintetica(tickers, seed=4)
+    res = black_litterman(cov, CFG)
+    delta = CFG["estimation"]["bl"]["delta"]
+    pi_esperado = delta * cov.values @ np.full(len(tickers), 1 / len(tickers))
+    assert np.allclose(res["mu"].values, pi_esperado)
+    assert np.allclose(res["mu"].values, res["pi"].values)
+    # referencias alternativas suman 1
+    for ref in ("class", "risk_parity"):
+        cfg2 = {**CFG, "estimation": {**CFG["estimation"],
+                "bl": {**CFG["estimation"]["bl"], "reference": ref}}}
+        w = reference_weights(tickers, cov, cfg2)
+        assert abs(w.sum() - 1) < 1e-8 and (w >= -1e-12).all(), ref
+
+
+def test_bl_con_views_mueve_hacia_q():
+    from src.covariance import black_litterman
+    tickers = ["SPY", "TLT", "GLD", "SHY"]
+    cov = _cov_sintetica(tickers, seed=5)
+    pi = black_litterman(cov, CFG)["pi"]
+    P = np.eye(len(tickers))
+    Q = pi.values + np.array([0.10, 0.0, 0.0, 0.0])  # view alcista SPY
+    mu = black_litterman(cov, CFG, views=(P, Q))["mu"]
+    assert pi["SPY"] < mu["SPY"] < Q[0]  # entre prior y view
+
+
+def test_mp_traza_y_psd():
+    from src.covariance import mp_denoise_corr, mp_denoised_cov
+    tickers = [f"T{i}" for i in range(20)]
+    rets = _retornos_sinteticos(tickers, n=500, seed=6)
+    corr = rets.corr()
+    den = mp_denoise_corr(corr, len(rets))
+    assert abs(np.trace(den.values) - len(tickers)) < 1e-8  # traza = N
+    assert np.linalg.eigvalsh(den.values).min() >= -1e-10    # PSD
+    assert np.allclose(np.diag(den.values), 1.0)
+    cov = mp_denoised_cov(rets)
+    assert np.linalg.eigvalsh(cov.values).min() >= -1e-10
+    # vols preservadas en la diagonal
+    assert np.allclose(np.sqrt(np.diag(cov.values)),
+                       rets.std().values * np.sqrt(252), rtol=1e-10)
+
+
+def test_hibridos_ewma_garch_psd():
+    from src.covariance import estimate_cov
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM"]
+    rets = _retornos_sinteticos(tickers, n=756, seed=7)
+    for method in ("ewma_denoised", "garch_denoised", "mp_denoised",
+                   "ledoit_wolf"):
+        cov = estimate_cov(rets, CFG, method=method)
+        assert np.linalg.eigvalsh(cov.values).min() >= -1e-10, method
+        assert np.isfinite(cov.values).all(), method
+
+
+def test_pca_descomposicion():
+    from src.covariance import pca_factor_decomposition
+    tickers = [f"T{i}" for i in range(10)]
+    cov = _cov_sintetica(tickers, seed=8)
+    d = pca_factor_decomposition(cov, k=3)
+    assert d["B"].shape == (10, 3) and d["sigma_f"].shape == (3, 3)
+    assert (d["D_diag"] >= 0).all()
+    assert d["recon_diag_max_err"] < 1e-10
+    assert 0 < d["var_explained_cum"][2] <= 1.0
+
+
+def test_estimate_mu_metodos():
+    from src.covariance import estimate_cov, estimate_mu, expected_returns
+    tickers = ["SPY", "IWM", "TLT", "SHY", "GLD", "XLK"]
+    rets = _retornos_sinteticos(tickers, seed=9)
+    # anchor8 reproduce v1 exactamente
+    assert np.allclose(estimate_mu(rets, CFG, 0.04, method="anchor8"),
+                       expected_returns(rets))
+    cov = estimate_cov(rets, CFG, method="mp_denoised")
+    for method in ("class_priors", "black_litterman"):
+        mu = estimate_mu(rets, CFG, 0.04, cov=cov, method=method)
+        assert np.isfinite(mu.values).all() and len(mu) == len(tickers)
 
 if __name__ == "__main__":
     for name, fn in sorted(dict(globals()).items()):

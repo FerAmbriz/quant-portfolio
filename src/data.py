@@ -124,6 +124,19 @@ def alignment_summary(prices: pd.DataFrame) -> dict:
     }
 
 
+def trim_incomplete_tail(prices: pd.DataFrame) -> pd.DataFrame:
+    """Recorta barras finales incompletas (algún ticker sin precio).
+
+    Cubre la barra del día en curso antes del cierre y, sobre todo,
+    cachés de distinta antigüedad: si un ticker se descargó después e
+    incluye un día que los demás aún no tienen, ese día no puede entrar
+    al panel (dropna por columna vaciaría el universo)."""
+    out = prices
+    while len(out) and out.iloc[-1].isna().any():
+        out = out.iloc[:-1]
+    return out
+
+
 def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
     """Devuelve (precios ajustados, precios cierre, contexto, reporte).
 
@@ -148,10 +161,7 @@ def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.
         }
         time.sleep(0.15)
     prices = pd.DataFrame(adj).sort_index()
-    # excluir barra del día en curso (incompleta) si el mercado no cerró
-    now_ny = pd.Timestamp.now(tz="America/New_York")
-    if len(prices) and prices.index[-1].date() == now_ny.date() and now_ny.hour < 16:
-        prices = prices.iloc[:-1]
+    prices = trim_incomplete_tail(prices)
     closes = pd.DataFrame(close).sort_index().reindex(prices.index)
     ctx = {}
     for t in cfg["context_series"]:

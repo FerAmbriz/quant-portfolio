@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from src.backtest import regime_split, summarize_backtest, walk_forward
-from src.covariance import cov_diagnostics, covariance_matrices, expected_returns
+from src.covariance import (cov_diagnostics, covariance_matrices, estimate_cov,
+                            estimate_mu, pca_factor_decomposition)
 from src.data import daily_returns, etf_tickers, load_universe, universe_tickers
 from src.montecarlo import simulate
 from src.optimize import OPTIMIZERS, portfolio_stats, utility
@@ -73,12 +74,18 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
     eda = asset_stats(returns_all[tickers], prices[tickers], rf)
     eda.to_csv(out / "eda.csv")
 
-    # --- Estimación ---
-    mu = expected_returns(est)
+    # --- Estimación (métodos de config estimation.*; default v1) ---
     mats = covariance_matrices(est)
-    cov = mats["ledoit_wolf"]
+    mats["mp_denoised"] = estimate_cov(est, cfg, method="mp_denoised")
+    mats["ewma_denoised"] = estimate_cov(est, cfg, method="ewma_denoised")
+    cov = estimate_cov(est, cfg)
+    mu = estimate_mu(est, cfg, rf, cov=cov)
     diag = cov_diagnostics(mats)
     diag.to_csv(out / "covariance_diagnostics.csv")
+    pca = pca_factor_decomposition(cov)
+    pd.DataFrame({"eigenvalue": pca["eigenvalues"],
+                  "var_explained_cum": pca["var_explained_cum"]}).to_csv(
+        out / "pca_diagnostic.csv", index=False)
     pd.DataFrame({"ret_esperado": mu}).to_csv(out / "expected_returns.csv")
 
     # --- Optimizadores y perfiles ---
@@ -209,6 +216,9 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
     run_meta = {
         "as_of": as_of, "fetched_at_utc": meta["fetched_at_utc"],
         "universe_mode": mode, "alignment": meta.get("alignment"),
+        "mu_method": cfg.get("estimation", {}).get("mu_method", "anchor8"),
+        "cov_method": cfg.get("estimation", {}).get("cov_method", "ledoit_wolf"),
+        "pca_k_90pct": pca["k"],
         "seed": cfg["seed"], "rf": rf, "rf_label": rf_label,
         "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes()).hexdigest(),
         "tickers": tickers, "dropped_no_full_history": dropped,

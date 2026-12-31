@@ -104,6 +104,34 @@ sectors:
   HD: Consumo discrecional
   MCD: Consumo discrecional
   LIN: Materiales
+# --- Estimación mu/Sigma v2 fase 2 ---------------------------------------
+# Defaults = v1 (anchor8 + Ledoit-Wolf). Las opciones v2 solo pasan a
+# default si la ablación OOS (reports/ablation_v2.md) las apoya en AMBOS
+# universos (Sharpe perfil_moderado mayor e IC95 pareado vs baseline sin
+# pérdidas claras); si no, quedan como opciones documentadas.
+estimation:
+  mu_method: anchor8         # anchor8 | class_priors | black_litterman
+  cov_method: ledoit_wolf    # ledoit_wolf | mp_denoised | ewma_denoised | garch_denoised
+  anchor_shrink: 0.7
+  momentum_weight: 0.02
+  priors_premium:            # mu_prior = rf + prima por clase
+    equity: 0.05
+    bonds: 0.01
+    long_bonds: 0.015
+    gold_commod: 0.005
+  compression:               # tanh suave en vez de clip duro [-2%,16%]
+    method: tanh
+    scale: 0.08
+    clip: [-0.02, 0.16]
+  bl:
+    delta: 2.5               # aversión al riesgo en Pi = delta Sigma w_ref
+    tau: 0.05
+    reference: equal         # equal | class | risk_parity
+    class_weights: {equity: 0.60, bonds: 0.25, long_bonds: 0.05, gold_commod: 0.10}
+    views: momentum          # momentum | none
+    view_scale: 0.02
+    view_clip: 0.04
+  ewma_halflife: 60
 timing:                      # oportunidad de compra (priors, NO optimizados en muestra)
   hmm_states: 3
   weights: {tendencia: 0.25, contrarian: 0.20, regimen: 0.25, estres: 0.20, estacionalidad: 0.10}

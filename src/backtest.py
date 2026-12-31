@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .covariance import covariance_matrices, expected_returns
+from .covariance import estimate_cov, estimate_mu
 from .optimize import OPTIMIZERS, utility
 from .stats_eda import _excess_returns, perf_metrics
 
@@ -25,7 +25,9 @@ def _rf_at(rf, date: pd.Timestamp, fallback: float) -> float:
 
 
 def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
-                 rf, window: str = "rolling") -> dict:
+                 rf, window: str = "rolling", mu_method: str | None = None,
+                 cov_method: str | None = None,
+                 strategies: list[str] | None = None) -> dict:
     """Devuelve retornos diarios OOS por optimizador + rotación y pesos.
 
     rf: escalar anual o serie anual (^IRX/100). En cada rebalanceo solo se
@@ -38,7 +40,8 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         [rets.index[min_hist:].year, rets.index[min_hist:].month]).first().tolist()
     # optimizadores + perfiles utility() (conservador/moderado/agresivo):
     # añadir perfiles no altera pesos ni retornos de las demás estrategias
-    strategies = list(OPTIMIZERS) + [f"perfil_{k}" for k in cfg["profiles"]]
+    if strategies is None:
+        strategies = list(OPTIMIZERS) + [f"perfil_{k}" for k in cfg["profiles"]]
     daily = {s: pd.Series(dtype=float) for s in strategies}
     turnover = {s: [] for s in strategies}
     weights_hist = {s: [] for s in strategies}
@@ -48,13 +51,13 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         end = rets.index.get_loc(date)
         start = max(0, end - 3 * TD) if window == "rolling" else 0
         train = rets.iloc[start:end]
-        mu = expected_returns(train)
-        cov = covariance_matrices(train)["ledoit_wolf"]
+        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
+        cov = estimate_cov(train, cfg, method=cov_method)
+        mu = estimate_mu(train, cfg, rf_t, cov=cov, method=mu_method)
         nxt = rebalance_dates[i + 1] if i + 1 < len(rebalance_dates) else rets.index[-1]
         seg = rets.loc[date:nxt]
         if i + 1 < len(rebalance_dates):
             seg = seg.iloc[:-1]
-        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         for s in strategies:
             if s.startswith("perfil_"):
                 w = utility(mu, cov, tickers, cfg,

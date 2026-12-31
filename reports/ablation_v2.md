@@ -92,6 +92,98 @@ Lectura honesta fase 1:
   latest.json); ambos corren semanalmente. etf_clean es la referencia sin
   sesgo para juzgar métodos en fases siguientes.
 
+## Fase 2 — mu Black-Litterman/priors + Sigma MP/EWMA-denoised (2026-12-31)
+
+- Implementado en src/covariance.py, seleccionable en config estimation.*:
+  priors por clase (rf+5/1/1.5/0.5pp), BL Pi=delta·Sigma·w_ref (delta 2.5,
+  tau 0.05, w_ref equal/clase/risk-parity), views momentum 12-1 P=I,
+  Q=Pi+tilt (±4pp), Omega=diag(tau·P·Sigma·P'), compresión tanh (escala
+  8pp, monótona) en vez de clip 16%, denoising Marchenko-Pastur
+  (lambda+=(1+sqrt(N/T))^2, traza preservada, PSD), híbridos
+  EWMA/GARCH(1,1)+correlación denoised, diagnóstico PCA B·Sigma_f·B'+D.
+- Criterio de adopción fijado antes de correr: cambiar defaults solo si
+  perfil_moderado mejora Sharpe en AMBOS universos y el IC95 pareado vs
+  baseline no muestra pérdidas claras (límite inferior > -0.10).
+- Ablación: misma descarga/índice común/OOS 2016-01-05 que fase 1 (las
+  filas lw_anchor8 reproducen fase 1 exactamente). Estrategias: subconjunto
+  min_varianza/max_sharpe/risk_parity/hrp/perfil_moderado/equal_weight.
+  CSV: reports/ablation_phase2.csv (`scripts/ablation_v2.py --phase 2`).
+- IC95 ΔSharpe perfil_moderado vs lw_anchor8 (block bootstrap pareado):
+  etf_clean bl_mp +0.051 [-0.168, 0.310]; etf_clean bl_ewma +0.025
+  [-0.213, 0.294]; combined bl_mp +0.071 [-0.147, 0.364]; combined
+  bl_ewma +0.076 [-0.151, 0.357].
+
+| Etapa | Estrategia | Sharpe | CAGR | Vol | MaxDD | Calmar | Turnover anual | Pos >1% (último) | IC95 ΔSharpe vs 1/N |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| fase2_etf_clean_lw_anchor8 | min_varianza | 0.300 | 3.45% | 3.89% | -11.03% | 0.313 | 0.275 | 8 | [-0.754, 0.087] |
+| fase2_etf_clean_lw_anchor8 | max_sharpe | 0.500 | 5.37% | 6.24% | -10.75% | 0.499 | 1.365 | 8 | [-0.626, 0.325] |
+| fase2_etf_clean_lw_anchor8 | risk_parity | 0.636 | 5.95% | 5.72% | -12.71% | 0.468 | 0.329 | 18 | [-0.244, 0.235] |
+| fase2_etf_clean_lw_anchor8 | hrp | 0.300 | 3.91% | 5.64% | -13.51% | 0.290 | 0.728 | 11 | [-0.807, 0.055] |
+| fase2_etf_clean_lw_anchor8 | perfil_moderado | 0.490 | 6.28% | 8.47% | -17.89% | 0.351 | 0.861 | 18 | [-0.437, 0.165] |
+| fase2_etf_clean_lw_anchor8 | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase2_etf_clean_lw_anchor8 | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase2_etf_clean_lw_anchor8 | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+| fase2_etf_clean_bl_mp | min_varianza | 0.222 | 3.15% | 3.94% | -12.34% | 0.255 | 0.266 | 9 | [-0.858, 0.040] |
+| fase2_etf_clean_bl_mp | max_sharpe | 0.571 | 11.49% | 17.82% | -35.74% | 0.322 | 2.471 | 4 | [-0.440, 0.250] |
+| fase2_etf_clean_bl_mp | risk_parity | 0.684 | 6.35% | 5.88% | -13.45% | 0.472 | 0.269 | 18 | [-0.230, 0.293] |
+| fase2_etf_clean_bl_mp | hrp | 0.419 | 4.60% | 5.60% | -14.76% | 0.311 | 0.680 | 6 | [-0.876, 0.404] |
+| fase2_etf_clean_bl_mp | perfil_moderado | 0.541 | 6.44% | 7.84% | -20.27% | 0.318 | 0.435 | 18 | [-0.215, 0.079] |
+| fase2_etf_clean_bl_mp | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase2_etf_clean_bl_mp | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase2_etf_clean_bl_mp | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+| fase2_etf_clean_bl_ewma_denoised | min_varianza | 0.048 | 2.44% | 3.94% | -13.81% | 0.177 | 0.677 | 6 | [-1.011, -0.179] |
+| fase2_etf_clean_bl_ewma_denoised | max_sharpe | 0.661 | 13.46% | 18.11% | -35.33% | 0.381 | 2.377 | 4 | [-0.355, 0.338] |
+| fase2_etf_clean_bl_ewma_denoised | risk_parity | 0.641 | 6.06% | 5.84% | -13.90% | 0.436 | 0.342 | 18 | [-0.271, 0.244] |
+| fase2_etf_clean_bl_ewma_denoised | hrp | 0.138 | 2.93% | 5.25% | -16.83% | 0.174 | 0.902 | 6 | [-1.091, -0.015] |
+| fase2_etf_clean_bl_ewma_denoised | perfil_moderado | 0.515 | 6.21% | 7.81% | -20.03% | 0.310 | 0.520 | 18 | [-0.253, 0.043] |
+| fase2_etf_clean_bl_ewma_denoised | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase2_etf_clean_bl_ewma_denoised | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase2_etf_clean_bl_ewma_denoised | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+| fase2_combined_lw_anchor8 | min_varianza | 0.438 | 4.10% | 4.10% | -11.49% | 0.357 | 0.283 | 10 | [-1.082, -0.008] |
+| fase2_combined_lw_anchor8 | max_sharpe | 0.667 | 6.82% | 6.79% | -11.43% | 0.597 | 1.182 | 11 | [-0.898, 0.246] |
+| fase2_combined_lw_anchor8 | risk_parity | 0.815 | 13.16% | 13.47% | -31.97% | 0.412 | 0.354 | 44 | [-0.285, 0.045] |
+| fase2_combined_lw_anchor8 | hrp | 0.437 | 4.62% | 5.39% | -11.10% | 0.416 | 1.263 | 18 | [-1.160, -0.045] |
+| fase2_combined_lw_anchor8 | perfil_moderado | 0.691 | 9.30% | 10.31% | -19.20% | 0.484 | 1.116 | 35 | [-0.612, 0.046] |
+| fase2_combined_lw_anchor8 | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase2_combined_lw_anchor8 | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase2_combined_lw_anchor8 | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+| fase2_combined_bl_mp | min_varianza | 0.374 | 3.87% | 4.23% | -12.75% | 0.304 | 0.303 | 10 | [-1.148, -0.023] |
+| fase2_combined_bl_mp | max_sharpe | 0.873 | 21.40% | 22.47% | -32.20% | 0.665 | 2.732 | 8 | [-0.515, 0.236] |
+| fase2_combined_bl_mp | risk_parity | 0.793 | 12.84% | 13.49% | -32.29% | 0.398 | 0.364 | 34 | [-0.311, 0.035] |
+| fase2_combined_bl_mp | hrp | 0.429 | 4.82% | 6.02% | -16.40% | 0.294 | 0.792 | 3 | [-1.281, 0.197] |
+| fase2_combined_bl_mp | perfil_moderado | 0.762 | 9.88% | 10.00% | -24.20% | 0.408 | 0.584 | 41 | [-0.362, 0.027] |
+| fase2_combined_bl_mp | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase2_combined_bl_mp | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase2_combined_bl_mp | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+| fase2_combined_bl_ewma_denoised | min_varianza | 0.263 | 3.38% | 4.19% | -13.71% | 0.246 | 0.567 | 9 | [-1.265, -0.190] |
+| fase2_combined_bl_ewma_denoised | max_sharpe | 1.005 | 24.79% | 22.22% | -31.97% | 0.776 | 2.820 | 10 | [-0.335, 0.334] |
+| fase2_combined_bl_ewma_denoised | risk_parity | 0.796 | 12.71% | 13.24% | -31.76% | 0.400 | 0.481 | 32 | [-0.322, 0.058] |
+| fase2_combined_bl_ewma_denoised | hrp | 0.474 | 4.98% | 5.74% | -12.72% | 0.391 | 1.295 | 3 | [-1.298, 0.233] |
+| fase2_combined_bl_ewma_denoised | perfil_moderado | 0.767 | 9.87% | 9.92% | -23.15% | 0.427 | 0.760 | 42 | [-0.362, 0.005] |
+| fase2_combined_bl_ewma_denoised | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase2_combined_bl_ewma_denoised | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase2_combined_bl_ewma_denoised | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+
+Lectura honesta fase 2:
+- **No se cambian los defaults**: mu_method=anchor8 y cov_method=
+  ledoit_wolf se quedan. BL+MP y BL+EWMA mejoran el Sharpe puntual de
+  perfil_moderado en ambos universos (+0.03..+0.08) y casi parten el
+  turnover a la mitad, pero todos los IC95 vs baseline incluyen 0 con
+  límite inferior ≈ -0.15..-0.21 (no cumple el criterio), el MaxDD
+  empeora (-17.89%→-20.27% etf_clean; -19.20%→-24.20% combined) y el
+  Calmar baja. Mejora sugerente, no demostrada.
+- max_sharpe con mu BL se vuelve agresivo (vol 18-22%, MaxDD ≈-32..-36%,
+  turnover 2.4-2.8, 4-10 posiciones): la mayor dispersión de mu BL la
+  explota el optimizador; otro motivo para no adoptarlo como default sin
+  el motor robusto de fase 3.
+- Solo-Sigma: risk_parity etf_clean mejora leve con MP (0.636→0.684);
+  min_varianza/HRP empeoran con EWMA-denoised (min_var etf_clean 0.048,
+  IC vs 1/N significativamente negativo). Las vols EWMA añaden ruido de
+  rotación; GARCH queda implementado como opción sin ablación propia aún.
+- Las opciones v2 quedan disponibles en config para fases 3-4 (robusto/
+  mean-CVaR y regímenes), donde mu BL y Sigma denoised pueden rendir
+  distinto que en el optimizador SLSQP actual.
+
 ## Fases v2 restantes
 3. Motor cvxpy + turnover + robusto/mean-CVaR/NCO (incl. min_weight dentro
 del optimizador). 4. HMM multivariado + Σ por régimen + vol targeting

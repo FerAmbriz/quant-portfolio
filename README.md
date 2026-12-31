@@ -43,6 +43,17 @@ Ablación acumulativa y veredictos: `reports/ablation_v2.md`
   · `ranking` score y categorías ·
   `report` informe A–H.
 
+## Estimación mu/Sigma (v2 fase 2)
+Seleccionable en `config.yaml: estimation.*`; **defaults = v1**
+(`mu_method: anchor8`, `cov_method: ledoit_wolf`) hasta que la ablación
+OOS apoye cambiarlos en ambos universos. Opciones v2: priors por clase
+(rf+5pp equity, rf+1pp bonds, rf+1.5pp long_bonds, rf+0.5pp oro/commod),
+Black-Litterman (Pi=delta·Sigma·w_ref, w_ref equal/clase/risk-parity,
+views momentum 12-1, Omega=diag(tau·P·Sigma·P')), compresión tanh suave
+en vez del clip 16%, Sigma Marchenko-Pastur denoised, híbridos
+EWMA/GARCH(1,1)+correlación denoised, y diagnóstico PCA factorial
+(`pca_diagnostic.csv`). Veredicto y tablas: `reports/ablation_v2.md`.
+
 ## Supuestos v1 (editables en `config.yaml`)
 Capital ilustrativo 100,000 USD; perfil moderado; máx. 20% acción / 35% ETF;
 sector (acciones) ≤40% (también en HRP); costos (5+5) bps por operación sobre Σ|w_objetivo − w_derivado|; mu encogida 70% hacia
