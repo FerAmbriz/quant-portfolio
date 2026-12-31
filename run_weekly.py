@@ -131,7 +131,8 @@ def main():
     # --- Monte Carlo ---
     mc = simulate(port_hist, spy_hist,
                   stats_df.loc[f"perfil_{cfg['profile_default']}", "ret_esperado_anual"],
-                  stats_df.loc[f"perfil_{cfg['profile_default']}", "vol_anual"], cfg)
+                  stats_df.loc[f"perfil_{cfg['profile_default']}", "vol_anual"], cfg,
+                  spy_mu_ann=float(mu["SPY"]))
     mc.to_csv(out / "montecarlo.csv", index=False)
 
     # --- Ranking ---

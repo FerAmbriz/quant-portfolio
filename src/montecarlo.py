@@ -3,7 +3,10 @@
 Métodos: normal multivariada (bivariada portafolio/SPY), t-Student
 multivariada (colas pesadas, df estimado por kurtosis acotado 4-30) y
 block bootstrap histórico pareado (bloques de 10 días, preserva dependencia
-temporal y colas reales). 50,000 trayectorias, semilla fija.
+temporal y colas reales). Los tres métodos usan el MISMO retorno esperado
+(portafolio y SPY): el bootstrap se recentra a ese mu para no heredar la
+media del periodo histórico (antes el bootstrap era optimista por el
+quinquenio alcista). 50,000 trayectorias, semilla fija.
 """
 from __future__ import annotations
 
@@ -29,13 +32,23 @@ def _summarize(paths_ret: np.ndarray, spy_ret: np.ndarray, capital: float) -> di
     return out
 
 
+def _recenter(hist: np.ndarray, mu_d: np.ndarray) -> np.ndarray:
+    """Desplaza la historia para que su media diaria sea mu_d (por columna),
+    preservando forma, dependencia y colas. Piso -99.9% por cordura."""
+    return np.maximum(hist - hist.mean(axis=0) + mu_d, -0.999)
+
+
 def simulate(port_hist: pd.Series, spy_hist: pd.Series, mu_ann: float,
-             vol_ann: float, cfg: dict) -> pd.DataFrame:
+             vol_ann: float, cfg: dict,
+             spy_mu_ann: float | None = None) -> pd.DataFrame:
+    """spy_mu_ann: retorno esperado anual de SPY común a los tres métodos;
+    por defecto la media histórica de SPY (documentado en el reporte)."""
     rng = np.random.default_rng(cfg["seed"])
     n = cfg["mc_paths"]
     capital = cfg["capital_usd"]
     both = pd.concat([port_hist, spy_hist], axis=1).dropna()
-    mu_d = np.array([mu_ann / 252, both.iloc[:, 1].mean()])
+    spy_mu = both.iloc[:, 1].mean() * 252 if spy_mu_ann is None else spy_mu_ann
+    mu_d = np.array([mu_ann / 252, spy_mu / 252])
     cov_d = np.cov(both.values.T)
     # escalar varianza del portafolio a la vol estimada por el modelo
     scale = (vol_ann / np.sqrt(252)) / np.sqrt(cov_d[0, 0])
@@ -56,7 +69,7 @@ def simulate(port_hist: pd.Series, spy_hist: pd.Series, mu_ann: float,
     draws_t = mu_d + (z @ chol.T) / np.sqrt(g)
     cum_t = np.cumprod(1 + draws_t, axis=1) - 1
     # --- block bootstrap pareado ---
-    hist = both.values
+    hist = _recenter(both.values, mu_d)
     block = cfg["mc_block_days"]
     n_blocks = int(np.ceil(max_days / block))
     starts = rng.integers(0, len(hist) - block, size=(n, n_blocks))

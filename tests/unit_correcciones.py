@@ -102,9 +102,32 @@ def test_costos_deriva_y_nocional():
     assert bt["turnover"]["equal_weight"][0] == 0.5
     assert all(abs(t) < 1e-12 for t in bt["turnover"]["equal_weight"][1:])
 
+
+
+def test_bootstrap_recentrado():
+    """El bootstrap usa el mismo mu que normal/t, también para SPY (tarea 6)."""
+    from src.montecarlo import _recenter, simulate
+    rng = np.random.default_rng(3)
+    hist = rng.normal(0.001, 0.01, (500, 2))  # media histórica alta
+    mu_d = np.array([0.10 / 252, 0.08 / 252])
+    adj = _recenter(hist, mu_d)
+    assert np.allclose(adj.mean(axis=0), mu_d, atol=1e-12)
+    assert np.allclose(adj.std(axis=0), hist.std(axis=0), atol=1e-9)
+    idx = pd.bdate_range("2020-01-01", periods=500)
+    cfg = dict(CFG, mc_paths=4000)
+    mc = simulate(pd.Series(hist[:, 0], index=idx),
+                  pd.Series(hist[:, 1], index=idx),
+                  0.10, 0.16, cfg, spy_mu_ann=0.08)
+    m12 = mc[mc.horizonte == "12_meses"].set_index("metodo")
+    # medianas de los tres métodos en el mismo vecindario (antes el
+    # bootstrap heredaba ~28% anual de la historia sintética)
+    assert abs(m12.loc["block_bootstrap", "p50"]
+               - m12.loc["normal", "p50"]) < 0.08
+
 if __name__ == "__main__":
     test_risk_parity_contribuciones_iguales()
     test_solve_falla_en_voz_alta()
     test_rf_sin_lookahead()
     test_costos_deriva_y_nocional()
-    print("UNIT OK (tareas 1-4)")
+    test_bootstrap_recentrado()
+    print("UNIT OK (tareas 1-4, 6)")

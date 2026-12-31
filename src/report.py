@@ -51,7 +51,8 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              f"VaR histórico 95% a 1 día: {pct(risk['var95_hist_1d'],2)}; "
              f"CVaR 99%: {pct(risk['cvar99_hist_1d'],2)}.")
     mc12 = mc[(mc.horizonte == "12_meses") & (mc.metodo == "block_bootstrap")].iloc[0]
-    L.append(f"Monte Carlo (block bootstrap, 12 meses): mediana {pct(mc12.p50)}, "
+    L.append(f"Monte Carlo (block bootstrap recentrado al mismo mu que normal/t, "
+             f"12 meses): mediana {pct(mc12.p50)}, "
              f"p5 {pct(mc12.p5)}, p95 {pct(mc12.p95)}, probabilidad de pérdida "
              f"{pct(mc12.prob_perdida)}, de superar a SPY {pct(mc12.prob_superar_spy)}.")
 
@@ -90,7 +91,9 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     L.append("\n## E. Simulaciones Monte Carlo — método")
     L.append(f"Tres métodos: normal multivariada, t-Student multivariada "
              f"(df≈{run_meta.get('mc_df_t', float('nan')):.1f} estimado por kurtosis) y "
-             "block bootstrap pareado (bloques de 10 días). La t y el bootstrap "
+             "block bootstrap pareado (bloques de 10 días) recentrado al mismo "
+             "retorno esperado (portafolio y SPY) que normal y t: solo difiere "
+             "la forma de la distribución, no la media. La t y el bootstrap "
              "capturan colas pesadas que la normal ignora; compara sus p5.")
 
     L.append("\n## F. Validación de modelos (walk-forward fuera de muestra)")
