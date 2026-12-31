@@ -1,6 +1,8 @@
-"""Walk-forward: rebalanceo mensual, ventana rodante 3 años y expandible,
-costos aplicados sobre rotación. Sin look-ahead: en cada rebalanceo solo se
-usa información anterior a esa fecha."""
+"""Walk-forward: rebalanceo mensual, ventana rodante 3 años y expandible.
+Entre rebalanceos los pesos DERIVAN con los precios (buy-and-hold mensual,
+no rebalanceo diario implícito). Costo por operación: (5+5) bps sobre el
+nocional operado sum(|w_objetivo − w_derivado|), cargado el primer día.
+Sin look-ahead: en cada rebalanceo solo se usa información anterior."""
 from __future__ import annotations
 
 import numpy as np
@@ -40,7 +42,8 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
     daily = {s: pd.Series(dtype=float) for s in strategies}
     turnover = {s: [] for s in strategies}
     weights_hist = {s: [] for s in strategies}
-    prev_w = {s: np.zeros(len(tickers)) for s in strategies}
+    # holdings normalizados al inicio de cada segmento; derivan con precios
+    holdings = {s: np.zeros(len(tickers)) for s in strategies}
     for i, date in enumerate(rebalance_dates):
         end = rets.index.get_loc(date)
         start = max(0, end - 3 * TD) if window == "rolling" else 0
@@ -59,15 +62,21 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
             else:
                 fn = OPTIMIZERS[s]
                 w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
-            turn = float(np.abs(w - prev_w[s]).sum() / 2)
-            turnover[s].append(turn)
+            h = holdings[s]
+            w_drift = h / h.sum() if h.sum() > 0 else np.zeros(len(tickers))
+            traded = float(np.abs(w - w_drift).sum())   # nocional operado
+            turnover[s].append(traded / 2)              # rotación (una vía)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))
-            seg_ret = seg.values @ w
-            if len(seg_ret):
-                seg_ret = seg_ret.copy()
-                seg_ret[0] -= turn * cost_rate
+            # deriva: holdings evolucionan con retornos diarios del segmento
+            growth = np.cumprod(1 + seg.values, axis=0)          # (días, activos)
+            port_growth = growth @ w                             # valor / inicial
+            seg_ret = np.empty(len(seg))
+            if len(seg):
+                seg_ret[0] = port_growth[0] - 1 - traded * cost_rate
+                if len(seg) > 1:
+                    seg_ret[1:] = port_growth[1:] / port_growth[:-1] - 1
             daily[s] = pd.concat([daily[s], pd.Series(seg_ret, index=seg.index)])
-            prev_w[s] = w
+            holdings[s] = w * growth[-1] if len(seg) else w
     return {"daily": daily, "turnover": turnover, "weights": weights_hist}
 
 

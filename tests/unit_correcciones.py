@@ -79,8 +79,32 @@ def test_rf_sin_lookahead():
         ["2020-01-01", "2020-01-02", "2020-01-03"]))
     assert _rf_at(rf3, pd.Timestamp("2020-01-03"), 0.04) == 0.02
 
+
+
+def test_costos_deriva_y_nocional():
+    """Costo = sum|w_obj − w_derivado| × 10 bps; pesos derivan (tarea 4).
+
+    Con retornos cero tras el primer rebalanceo, el segundo rebalanceo de
+    equal_weight no opera nada (sin deriva que corregir) y el costo inicial
+    es 1.0 × 10 bps (compra completa), no 0.5 × 10 bps como antes."""
+    from src.backtest import walk_forward
+    idx = pd.bdate_range("2018-01-01", periods=900)
+    tickers = [f"T{i}" for i in range(5)]
+    comun = 0.001 * np.sin(np.arange(900) / 7.0)  # mismo retorno: sin deriva relativa
+    rets = pd.DataFrame(np.repeat(comun[:, None], 5, axis=1),
+                        index=idx, columns=tickers)
+    cfg = _cfg_sintetico(tickers)
+    bt = walk_forward(rets, tickers, cfg, 0.0, "rolling")
+    ew = bt["daily"]["equal_weight"]
+    offset = 900 - len(ew)
+    assert abs(ew.iloc[0] - comun[offset] - (-(5 + 5) / 1e4)) < 1e-12, ew.iloc[0]
+    assert np.allclose(ew.iloc[1:].values, comun[offset + 1:])
+    assert bt["turnover"]["equal_weight"][0] == 0.5
+    assert all(abs(t) < 1e-12 for t in bt["turnover"]["equal_weight"][1:])
+
 if __name__ == "__main__":
     test_risk_parity_contribuciones_iguales()
     test_solve_falla_en_voz_alta()
     test_rf_sin_lookahead()
-    print("UNIT OK (tareas 1-2)")
+    test_costos_deriva_y_nocional()
+    print("UNIT OK (tareas 1-4)")
