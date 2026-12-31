@@ -160,6 +160,27 @@ def test_hrp_topes_sectoriales():
     assert (w[:6] <= CFG["constraints"]["max_weight_stock"] + 1e-9).all()
     assert (w[6:] <= CFG["constraints"]["max_weight_etf"] + 1e-9).all()
 
+
+
+def test_mu_capm_opcion():
+    """CAPM: ancla rf+beta*prima con beta de entrenamiento; default ancla."""
+    from src.covariance import expected_returns
+    rng = np.random.default_rng(5)
+    idx = pd.bdate_range("2020-01-01", periods=600)
+    spy = pd.Series(rng.normal(0.0004, 0.01, 600), index=idx)
+    rets = pd.DataFrame({"SPY": spy, "X2": 2 * spy + rng.normal(0, 0.002, 600),
+                         "X0": rng.normal(0, 0.005, 600)}, index=idx)
+    cfg = dict(CFG)
+    mu_ancla = expected_returns(rets, cfg, 0.04, spy)
+    cfg_capm = dict(CFG, expected_return=dict(CFG["expected_return"],
+                                              method="capm"))
+    mu_capm = expected_returns(rets, cfg_capm, 0.04, spy)
+    # beta X2≈2 -> ancla 0.04+2*0.05=14% > ancla fija 8%: mu mayor
+    assert mu_capm["X2"] > mu_ancla["X2"]
+    # beta X0≈0 -> ancla ≈ rf 4% < 8%: mu menor
+    assert mu_capm["X0"] < mu_ancla["X0"]
+    assert CFG["expected_return"]["method"] == "ancla"  # desactivado
+
 if __name__ == "__main__":
     test_risk_parity_contribuciones_iguales()
     test_solve_falla_en_voz_alta()
@@ -168,4 +189,5 @@ if __name__ == "__main__":
     test_bootstrap_recentrado()
     test_ic_sharpe_pareado()
     test_hrp_topes_sectoriales()
-    print("UNIT OK (tareas 1-4, 6-8)")
+    test_mu_capm_opcion()
+    print("UNIT OK (tareas 1-8)")

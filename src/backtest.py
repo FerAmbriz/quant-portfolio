@@ -48,13 +48,15 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         end = rets.index.get_loc(date)
         start = max(0, end - 3 * TD) if window == "rolling" else 0
         train = rets.iloc[start:end]
-        mu = expected_returns(train)
+        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
+        bench_train = (returns["SPY"].reindex(train.index)
+                       if "SPY" in returns else None)
+        mu = expected_returns(train, cfg, rf_t, bench_train)
         cov = covariance_matrices(train)["ledoit_wolf"]
         nxt = rebalance_dates[i + 1] if i + 1 < len(rebalance_dates) else rets.index[-1]
         seg = rets.loc[date:nxt]
         if i + 1 < len(rebalance_dates):
             seg = seg.iloc[:-1]
-        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         for s in strategies:
             if s.startswith("perfil_"):
                 w = utility(mu, cov, tickers, cfg,

@@ -10,6 +10,12 @@ backtest_min_history_years: 3
 transaction_cost_bps: 5
 slippage_bps: 5
 risk_free_fallback: 0.04     # si ^IRX no se puede descargar (supuesto etiquetado)
+expected_return:             # tarea 5 (branch B): método de mu
+  method: ancla              # ancla | capm (capm desactivado por defecto)
+  anchor: 0.08               # ancla fija método actual
+  shrink: 0.7                # peso del ancla/CAPM vs media histórica
+  momentum_weight: 0.02      # tilt momentum 12-1 (z * 2pp, ±4pp)
+  market_premium: 0.05       # prima de mercado CAPM (supuesto, no estimado)
 mc_paths: 50000
 mc_block_days: 10
 constraints:

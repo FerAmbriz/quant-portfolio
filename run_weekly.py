@@ -70,7 +70,7 @@ def main():
     eda.to_csv(out / "eda.csv")
 
     # --- Estimación ---
-    mu = expected_returns(est)
+    mu = expected_returns(est, cfg, rf, returns_all["SPY"].reindex(est.index))
     mats = covariance_matrices(est)
     cov = mats["ledoit_wolf"]
     diag = cov_diagnostics(mats)
