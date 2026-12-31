@@ -145,7 +145,25 @@ def hrp(mu, cov, tickers, cfg):
             w[c2] *= 1 - alpha
     out = np.zeros(len(tickers))
     out[w.index.values] = w.values
-    return _apply_caps(out, tickers, cfg)
+    # topes por activo (redistribución iterativa original)
+    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
+    for _ in range(50):
+        excess = np.clip(out - caps, 0, None).sum()
+        if excess < 1e-10:
+            break
+        out = np.minimum(out, caps)
+        room = caps - out
+        out += excess * room / room.sum()
+    out = out / out.sum()
+    # solo si algún sector viola su tope se proyecta sobre ambos topes;
+    # así el cambio no altera pesos cuando el tope sectorial no muerde
+    cap_sec = cfg["constraints"]["sector_cap_stocks"]
+    sectors = cfg.get("sectors", {})
+    for sec in set(sectors.values()):
+        idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
+        if out[idx].sum() > cap_sec + 1e-9:
+            return _apply_caps(out, tickers, cfg)
+    return out
 
 
 def _apply_caps(w: np.ndarray, tickers, cfg) -> np.ndarray:
