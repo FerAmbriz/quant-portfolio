@@ -103,13 +103,17 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
                      f"{cfg['transaction_cost_bps']+cfg['slippage_bps']} bps por rotación)")
             cols = [c for c in ["cagr", "vol", "sharpe", "sortino", "max_drawdown",
                                 "calmar", "rotacion_mensual_media",
-                                "estabilidad_pesos"] if c in summ.columns]
+                                "estabilidad_pesos", "sharpe_diff_vs_ew",
+                                "ic95_lo", "ic95_hi"] if c in summ.columns]
             L.append(table(summ[cols], pct_cols=("cagr", "vol", "max_drawdown",
                                                  "rotacion_mensual_media")))
         L.append("\n![Walk-forward](charts/backtest.png)")
         L.append("\nLectura honesta: compara Sharpe y drawdown contra SPY/QQQ y "
                  "equal-weight; si un optimizador no supera a lo simple fuera de "
-                 "muestra, su complejidad no se justifica. Recuerda el sesgo de "
+                 "muestra, su complejidad no se justifica. Columnas IC95: "
+                 "intervalo block bootstrap pareado de Sharpe − Sharpe(1/N); "
+                 "si incluye 0, la diferencia no es distinguible del ruido. "
+                 "Recuerda el sesgo de "
                  "supervivencia del universo de acciones.")
     else:
         L.append("Backtest omitido en esta corrida.")

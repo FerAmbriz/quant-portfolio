@@ -124,10 +124,28 @@ def test_bootstrap_recentrado():
     assert abs(m12.loc["block_bootstrap", "p50"]
                - m12.loc["normal", "p50"]) < 0.08
 
+
+
+def test_ic_sharpe_pareado():
+    """IC95 de Sharpe vs 1/N: serie idéntica a la base -> IC [0,0] (tarea 7)."""
+    from src.backtest import sharpe_diff_ci
+    rng = np.random.default_rng(4)
+    idx = pd.bdate_range("2018-01-01", periods=800)
+    base = pd.Series(rng.normal(0.0005, 0.01, 800), index=idx)
+    daily = {"equal_weight": base, "copia": base.copy(),
+             "ruido": pd.Series(rng.normal(0, 0.01, 800), index=idx)}
+    ci = sharpe_diff_ci(daily, 0.02, CFG, n_boot=500)
+    assert abs(ci.loc["copia", "sharpe_diff_vs_ew"]) < 1e-12
+    assert abs(ci.loc["copia", "ic95_lo"]) < 1e-12
+    assert abs(ci.loc["copia", "ic95_hi"]) < 1e-12
+    assert ci.loc["ruido", "ic95_lo"] < ci.loc["ruido", "sharpe_diff_vs_ew"] \
+        < ci.loc["ruido", "ic95_hi"]
+
 if __name__ == "__main__":
     test_risk_parity_contribuciones_iguales()
     test_solve_falla_en_voz_alta()
     test_rf_sin_lookahead()
     test_costos_deriva_y_nocional()
     test_bootstrap_recentrado()
-    print("UNIT OK (tareas 1-4, 6)")
+    test_ic_sharpe_pareado()
+    print("UNIT OK (tareas 1-4, 6-7)")

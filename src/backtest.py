@@ -10,7 +10,7 @@ import pandas as pd
 
 from .covariance import covariance_matrices, expected_returns
 from .optimize import OPTIMIZERS, utility
-from .stats_eda import perf_metrics
+from .stats_eda import _excess_returns, perf_metrics
 
 TD = 252
 
@@ -80,8 +80,42 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
     return {"daily": daily, "turnover": turnover, "weights": weights_hist}
 
 
+def sharpe_diff_ci(daily: dict[str, pd.Series], rf, cfg: dict,
+                   base: str = "equal_weight", n_boot: int = 2000,
+                   block: int = 21) -> pd.DataFrame:
+    """IC 95% (block bootstrap PAREADO) de Sharpe(estrategia) − Sharpe(1/N).
+
+    Mismos bloques remuestreados para estrategia y base: preserva la
+    correlación entre ambas. Exceso sobre rf diario. Semilla del config."""
+    if base not in daily:
+        return pd.DataFrame()
+    df = pd.DataFrame(daily).dropna()
+    excess = {c: _excess_returns(df[c], rf).values for c in df.columns}
+    T = len(df)
+    rng = np.random.default_rng(cfg["seed"])
+    n_blocks = int(np.ceil(T / block))
+    starts = rng.integers(0, T - block + 1, size=(n_boot, n_blocks))
+    idx = (starts[:, :, None] + np.arange(block)).reshape(n_boot, -1)[:, :T]
+    def sharpe_boot(x: np.ndarray) -> np.ndarray:
+        xb = x[idx]
+        return xb.mean(axis=1) / xb.std(axis=1, ddof=1) * np.sqrt(TD)
+    base_boot = sharpe_boot(excess[base])
+    rows = {}
+    for c in df.columns:
+        if c == base:
+            rows[c] = {"sharpe_diff_vs_ew": 0.0, "ic95_lo": 0.0, "ic95_hi": 0.0}
+            continue
+        diff = sharpe_boot(excess[c]) - base_boot
+        point = float(excess[c].mean() / excess[c].std(ddof=1) * np.sqrt(TD)
+                      - excess[base].mean() / excess[base].std(ddof=1) * np.sqrt(TD))
+        rows[c] = {"sharpe_diff_vs_ew": point,
+                   "ic95_lo": float(np.percentile(diff, 2.5)),
+                   "ic95_hi": float(np.percentile(diff, 97.5))}
+    return pd.DataFrame(rows).T
+
+
 def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
-                       rf) -> pd.DataFrame:
+                       rf, cfg: dict | None = None) -> pd.DataFrame:
     rows = {}
     for s, r in bt["daily"].items():
         m = perf_metrics(r, rf)
@@ -91,7 +125,12 @@ def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
         rows[s] = m
     for name, r in benchmarks.items():
         rows[name] = perf_metrics(r, rf)
-    return pd.DataFrame(rows).T
+    out = pd.DataFrame(rows).T
+    if cfg is not None:
+        # incertidumbre: no altera pesos ni retornos, solo añade columnas
+        ci = sharpe_diff_ci({**bt["daily"], **benchmarks}, rf, cfg)
+        out = out.join(ci)
+    return out
 
 
 def regime_split(port_ret: pd.Series, spy_ret: pd.Series,

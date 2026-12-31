@@ -154,7 +154,7 @@ def main():
                     "SPY_buy_hold": returns_all["SPY"].loc[oos_start:].dropna(),
                     "QQQ_buy_hold": returns_all["QQQ"].loc[oos_start:].dropna(),
                 }
-                summ = summarize_backtest(bt, bench, rf_series)
+                summ = summarize_backtest(bt, bench, rf_series, cfg)
                 summ.to_csv(out / f"backtest_{sleeve}_{window}.csv")
                 bt_summaries[f"{sleeve}_{window}"] = summ
                 if sleeve == "combinado" and window == "rolling":
