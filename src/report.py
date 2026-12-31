@@ -51,7 +51,8 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              f"VaR histórico 95% a 1 día: {pct(risk['var95_hist_1d'],2)}; "
              f"CVaR 99%: {pct(risk['cvar99_hist_1d'],2)}.")
     mc12 = mc[(mc.horizonte == "12_meses") & (mc.metodo == "block_bootstrap")].iloc[0]
-    L.append(f"Monte Carlo (block bootstrap, 12 meses): mediana {pct(mc12.p50)}, "
+    L.append(f"Monte Carlo (block bootstrap recentrado al mismo mu que normal/t, "
+             f"12 meses): mediana {pct(mc12.p50)}, "
              f"p5 {pct(mc12.p5)}, p95 {pct(mc12.p95)}, probabilidad de pérdida "
              f"{pct(mc12.prob_perdida)}, de superar a SPY {pct(mc12.prob_superar_spy)}.")
 
@@ -90,7 +91,9 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     L.append("\n## E. Simulaciones Monte Carlo — método")
     L.append(f"Tres métodos: normal multivariada, t-Student multivariada "
              f"(df≈{run_meta.get('mc_df_t', float('nan')):.1f} estimado por kurtosis) y "
-             "block bootstrap pareado (bloques de 10 días). La t y el bootstrap "
+             "block bootstrap pareado (bloques de 10 días) recentrado al mismo "
+             "retorno esperado (portafolio y SPY) que normal y t: solo difiere "
+             "la forma de la distribución, no la media. La t y el bootstrap "
              "capturan colas pesadas que la normal ignora; compara sus p5.")
 
     L.append("\n## F. Validación de modelos (walk-forward fuera de muestra)")
@@ -100,13 +103,17 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
                      f"{cfg['transaction_cost_bps']+cfg['slippage_bps']} bps por rotación)")
             cols = [c for c in ["cagr", "vol", "sharpe", "sortino", "max_drawdown",
                                 "calmar", "rotacion_mensual_media",
-                                "estabilidad_pesos"] if c in summ.columns]
+                                "estabilidad_pesos", "sharpe_diff_vs_ew",
+                                "ic95_lo", "ic95_hi"] if c in summ.columns]
             L.append(table(summ[cols], pct_cols=("cagr", "vol", "max_drawdown",
                                                  "rotacion_mensual_media")))
         L.append("\n![Walk-forward](charts/backtest.png)")
         L.append("\nLectura honesta: compara Sharpe y drawdown contra SPY/QQQ y "
                  "equal-weight; si un optimizador no supera a lo simple fuera de "
-                 "muestra, su complejidad no se justifica. Recuerda el sesgo de "
+                 "muestra, su complejidad no se justifica. Columnas IC95: "
+                 "intervalo block bootstrap pareado de Sharpe − Sharpe(1/N); "
+                 "si incluye 0, la diferencia no es distinguible del ruido. "
+                 "Recuerda el sesgo de "
                  "supervivencia del universo de acciones.")
     else:
         L.append("Backtest omitido en esta corrida.")

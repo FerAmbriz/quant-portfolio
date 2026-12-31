@@ -24,13 +24,15 @@ Salida en `reports/<fecha-corte>/`: `report.md`, tablas CSV, gráficos PNG,
   mu con shrinkage+momentum y covarianzas muestral/Ledoit-Wolf/EWMA ·
   `optimize` min-var, max-Sharpe, risk parity, HRP, max-diversificación,
   perfiles por utilidad con entropía · `risk` VaR/CVaR, estrés ·
-  `montecarlo` normal/t-Student/block bootstrap (50k) · `backtest`
-  walk-forward con costos y regímenes · `ranking` score y categorías ·
+  `montecarlo` normal/t-Student/block bootstrap recentrado al mismo mu
+  (50k) · `backtest` walk-forward con deriva de pesos, costo por nocional
+  operado, rf ^IRX histórica sin look-ahead, perfiles e IC95 pareado vs 1/N
+  · `ranking` score y categorías ·
   `report` informe A–H.
 
 ## Supuestos v1 (editables en `config.yaml`)
 Capital ilustrativo 100,000 USD; perfil moderado; máx. 20% acción / 35% ETF;
-sector (acciones) ≤40%; costos 5 bps + slippage 5 bps; mu encogida 70% hacia
+sector (acciones) ≤40% (también en HRP); costos (5+5) bps por operación sobre Σ|w_objetivo − w_derivado|; mu encogida 70% hacia
 ancla 8% + tilt momentum 12-1, techo 16%.
 
 ## Limitaciones conocidas
@@ -40,7 +42,7 @@ SPY/QQQ ↔ mega-caps, datos gratuitos sin segunda fuente, sin factores/GARCH
 
 ## Timing / oportunidad de compra (2026-12-30)
 `src/timing.py` + `run_timing.py`: score 0-100 mensual (tendencia, contrarian,
-régimen HMM 3 estados con EM propio y probabilidades filtradas, estrés
+régimen HMM 3 estados (features log-VIX + volatilidad realizada 21d) con EM propio y probabilidades filtradas, estrés
 macro/geopolítico por proxies de mercado, estacionalidad encogida), validación
 walk-forward vs buy&hold/DCA y adenda `reports/<corte>/timing.md`.
 Veredicto primera corrida (2013-2026): sin alfa de timing fuera de muestra;

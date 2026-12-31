@@ -101,7 +101,7 @@ def main():
     ax.stackplot(hist.index, hist["p_calma"], hist["p_transicion"], hist["p_estres"],
                  labels=["calma", "transición", "estrés"], alpha=0.85)
     ax.set_ylim(0, 1); ax.set_ylabel("Probabilidad filtrada")
-    ax.set_title("Régimen HMM (3 estados, probabilidades filtradas, reentrenado mensual)")
+    ax.set_title("Régimen HMM (3 estados, log-VIX + vol realizada 21d, reentrenado trimestral)")
     ax.legend(loc="upper left", fontsize=8)
     fig.tight_layout(); fig.savefig(out / "charts" / "timing_regimenes.png", dpi=130); plt.close(fig)
 

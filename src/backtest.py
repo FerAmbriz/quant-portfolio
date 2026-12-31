@@ -1,31 +1,49 @@
-"""Walk-forward: rebalanceo mensual, ventana rodante 3 años y expandible,
-costos aplicados sobre rotación. Sin look-ahead: en cada rebalanceo solo se
-usa información anterior a esa fecha."""
+"""Walk-forward: rebalanceo mensual, ventana rodante 3 años y expandible.
+Entre rebalanceos los pesos DERIVAN con los precios (buy-and-hold mensual,
+no rebalanceo diario implícito). Costo por operación: (5+5) bps sobre el
+nocional operado sum(|w_objetivo − w_derivado|), cargado el primer día.
+Sin look-ahead: en cada rebalanceo solo se usa información anterior."""
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
 from .covariance import covariance_matrices, expected_returns
-from .optimize import OPTIMIZERS
-from .stats_eda import perf_metrics
+from .optimize import OPTIMIZERS, utility
+from .stats_eda import _excess_returns, perf_metrics
 
 TD = 252
 
 
+def _rf_at(rf, date: pd.Timestamp, fallback: float) -> float:
+    """rf anual conocido ANTES de `date` (estrictamente anterior: sin
+    look-ahead). rf escalar se devuelve tal cual."""
+    if isinstance(rf, pd.Series):
+        past = rf[rf.index < date].dropna()
+        return float(past.iloc[-1]) if len(past) else fallback
+    return float(rf)
+
+
 def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
-                 rf: float, window: str = "rolling") -> dict:
-    """Devuelve retornos diarios OOS por optimizador + rotación y pesos."""
+                 rf, window: str = "rolling") -> dict:
+    """Devuelve retornos diarios OOS por optimizador + rotación y pesos.
+
+    rf: escalar anual o serie anual (^IRX/100). En cada rebalanceo solo se
+    usa el último ^IRX anterior a esa fecha (nunca el valor actual/futuro,
+    que era el sesgo anterior: rf de hoy aplicado a todo el historial)."""
     rets = returns[tickers].dropna()
     min_hist = cfg["backtest_min_history_years"] * TD
     cost_rate = (cfg["transaction_cost_bps"] + cfg["slippage_bps"]) / 1e4
     rebalance_dates = rets.index[min_hist:].to_series().groupby(
         [rets.index[min_hist:].year, rets.index[min_hist:].month]).first().tolist()
-    strategies = list(OPTIMIZERS)
+    # optimizadores + perfiles utility() (conservador/moderado/agresivo):
+    # añadir perfiles no altera pesos ni retornos de las demás estrategias
+    strategies = list(OPTIMIZERS) + [f"perfil_{k}" for k in cfg["profiles"]]
     daily = {s: pd.Series(dtype=float) for s in strategies}
     turnover = {s: [] for s in strategies}
     weights_hist = {s: [] for s in strategies}
-    prev_w = {s: np.zeros(len(tickers)) for s in strategies}
+    # holdings normalizados al inicio de cada segmento; derivan con precios
+    holdings = {s: np.zeros(len(tickers)) for s in strategies}
     for i, date in enumerate(rebalance_dates):
         end = rets.index.get_loc(date)
         start = max(0, end - 3 * TD) if window == "rolling" else 0
@@ -36,23 +54,68 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         seg = rets.loc[date:nxt]
         if i + 1 < len(rebalance_dates):
             seg = seg.iloc[:-1]
+        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         for s in strategies:
-            fn = OPTIMIZERS[s]
-            w = fn(mu, cov, tickers, cfg, rf) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
-            turn = float(np.abs(w - prev_w[s]).sum() / 2)
-            turnover[s].append(turn)
+            if s.startswith("perfil_"):
+                w = utility(mu, cov, tickers, cfg,
+                            cfg["profiles"][s.removeprefix("perfil_")])
+            else:
+                fn = OPTIMIZERS[s]
+                w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
+            h = holdings[s]
+            w_drift = h / h.sum() if h.sum() > 0 else np.zeros(len(tickers))
+            traded = float(np.abs(w - w_drift).sum())   # nocional operado
+            turnover[s].append(traded / 2)              # rotación (una vía)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))
-            seg_ret = seg.values @ w
-            if len(seg_ret):
-                seg_ret = seg_ret.copy()
-                seg_ret[0] -= turn * cost_rate
+            # deriva: holdings evolucionan con retornos diarios del segmento
+            growth = np.cumprod(1 + seg.values, axis=0)          # (días, activos)
+            port_growth = growth @ w                             # valor / inicial
+            seg_ret = np.empty(len(seg))
+            if len(seg):
+                seg_ret[0] = port_growth[0] - 1 - traded * cost_rate
+                if len(seg) > 1:
+                    seg_ret[1:] = port_growth[1:] / port_growth[:-1] - 1
             daily[s] = pd.concat([daily[s], pd.Series(seg_ret, index=seg.index)])
-            prev_w[s] = w
+            holdings[s] = w * growth[-1] if len(seg) else w
     return {"daily": daily, "turnover": turnover, "weights": weights_hist}
 
 
+def sharpe_diff_ci(daily: dict[str, pd.Series], rf, cfg: dict,
+                   base: str = "equal_weight", n_boot: int = 2000,
+                   block: int = 21) -> pd.DataFrame:
+    """IC 95% (block bootstrap PAREADO) de Sharpe(estrategia) − Sharpe(1/N).
+
+    Mismos bloques remuestreados para estrategia y base: preserva la
+    correlación entre ambas. Exceso sobre rf diario. Semilla del config."""
+    if base not in daily:
+        return pd.DataFrame()
+    df = pd.DataFrame(daily).dropna()
+    excess = {c: _excess_returns(df[c], rf).values for c in df.columns}
+    T = len(df)
+    rng = np.random.default_rng(cfg["seed"])
+    n_blocks = int(np.ceil(T / block))
+    starts = rng.integers(0, T - block + 1, size=(n_boot, n_blocks))
+    idx = (starts[:, :, None] + np.arange(block)).reshape(n_boot, -1)[:, :T]
+    def sharpe_boot(x: np.ndarray) -> np.ndarray:
+        xb = x[idx]
+        return xb.mean(axis=1) / xb.std(axis=1, ddof=1) * np.sqrt(TD)
+    base_boot = sharpe_boot(excess[base])
+    rows = {}
+    for c in df.columns:
+        if c == base:
+            rows[c] = {"sharpe_diff_vs_ew": 0.0, "ic95_lo": 0.0, "ic95_hi": 0.0}
+            continue
+        diff = sharpe_boot(excess[c]) - base_boot
+        point = float(excess[c].mean() / excess[c].std(ddof=1) * np.sqrt(TD)
+                      - excess[base].mean() / excess[base].std(ddof=1) * np.sqrt(TD))
+        rows[c] = {"sharpe_diff_vs_ew": point,
+                   "ic95_lo": float(np.percentile(diff, 2.5)),
+                   "ic95_hi": float(np.percentile(diff, 97.5))}
+    return pd.DataFrame(rows).T
+
+
 def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
-                       rf: float) -> pd.DataFrame:
+                       rf, cfg: dict | None = None) -> pd.DataFrame:
     rows = {}
     for s, r in bt["daily"].items():
         m = perf_metrics(r, rf)
@@ -62,11 +125,16 @@ def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
         rows[s] = m
     for name, r in benchmarks.items():
         rows[name] = perf_metrics(r, rf)
-    return pd.DataFrame(rows).T
+    out = pd.DataFrame(rows).T
+    if cfg is not None:
+        # incertidumbre: no altera pesos ni retornos, solo añade columnas
+        ci = sharpe_diff_ci({**bt["daily"], **benchmarks}, rf, cfg)
+        out = out.join(ci)
+    return out
 
 
 def regime_split(port_ret: pd.Series, spy_ret: pd.Series,
-                 vix: pd.Series, rf: float) -> pd.DataFrame:
+                 vix: pd.Series, rf) -> pd.DataFrame:
     spy_price = (1 + spy_ret).cumprod()
     trend = spy_price > spy_price.rolling(200).mean()
     idx = port_ret.index.intersection(trend.dropna().index)

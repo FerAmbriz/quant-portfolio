@@ -37,7 +37,12 @@ def _solve(obj, jac, n, tickers, cfg):
     res = minimize(obj, np.full(n, 1 / n), jac=jac, bounds=_bounds(tickers, cfg),
                    constraints=cons, method="SLSQP",
                    options={"maxiter": 500, "ftol": 1e-10})
+    if not res.success:
+        raise RuntimeError(
+            f"Optimización SLSQP no convergió (status={res.status}): {res.message}")
     w = np.clip(res.x, 0, None)
+    if not np.isfinite(w).all() or w.sum() <= 0:
+        raise RuntimeError("Optimización SLSQP devolvió pesos no finitos o suma <= 0")
     return w / w.sum()
 
 
@@ -68,15 +73,24 @@ def utility(mu, cov, tickers, cfg, lam, gamma=0.03):
 
 
 def risk_parity(mu, cov, tickers, cfg):
+    """Iguala contribuciones al riesgo NORMALIZADAS: rc_i / sum(rc) = 1/n,
+    con rc_i = w_i (Σw)_i. Objetivo: sum((rc_i/σ²_p − 1/n)²), bien escalado
+    (el objetivo sin normalizar es ~σ⁴ y SLSQP se detiene por ftol)."""
     S = cov.values
+    n = len(tickers)
     def obj(w):
         rc = w * (S @ w)
-        return np.sum((rc - rc.mean()) ** 2)
+        rcn = rc / rc.sum()
+        return np.sum((rcn - 1 / n) ** 2)
     def jac(w):
-        rc = w * (S @ w)
-        d = 2 * (rc - rc.mean())
-        return d * (S @ w) + S @ (d * w) - d.mean() * (S @ w) - S @ (np.full_like(w, d.mean()) * w)
-    return _solve(obj, jac, len(tickers), tickers, cfg)
+        Sw = S @ w
+        rc = w * Sw
+        v = rc.sum()                      # varianza del portafolio
+        rcn = rc / v
+        g = 2 * (rcn - 1 / n)             # d obj / d rcn
+        # d rcn = (d rc − rcn d v)/v;  d rc = diag(Sw)dw + diag(w)S dw;  d v = 2 Sw·dw
+        return (g * Sw + S @ (g * w) - 2 * Sw * (rcn @ g)) / v
+    return _solve(obj, jac, n, tickers, cfg)
 
 
 def max_diversification(mu, cov, tickers, cfg):
@@ -131,7 +145,7 @@ def hrp(mu, cov, tickers, cfg):
             w[c2] *= 1 - alpha
     out = np.zeros(len(tickers))
     out[w.index.values] = w.values
-    # aplicar topes por activo con redistribución simple iterativa
+    # topes por activo (redistribución iterativa original)
     caps = np.array([b[1] for b in _bounds(tickers, cfg)])
     for _ in range(50):
         excess = np.clip(out - caps, 0, None).sum()
@@ -139,6 +153,53 @@ def hrp(mu, cov, tickers, cfg):
             break
         out = np.minimum(out, caps)
         room = caps - out
+        out += excess * room / room.sum()
+    out = out / out.sum()
+    # solo si algún sector viola su tope se proyecta sobre ambos topes;
+    # así el cambio no altera pesos cuando el tope sectorial no muerde
+    cap_sec = cfg["constraints"]["sector_cap_stocks"]
+    sectors = cfg.get("sectors", {})
+    for sec in set(sectors.values()):
+        idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
+        if out[idx].sum() > cap_sec + 1e-9:
+            return _apply_caps(out, tickers, cfg)
+    return out
+
+
+def _apply_caps(w: np.ndarray, tickers, cfg) -> np.ndarray:
+    """Proyección iterativa sobre topes por activo Y por sector (acciones):
+    recorta excesos y redistribuye solo a activos con espacio en ambos
+    topes. HRP crudo no conoce restricciones; sin esto podía violar el
+    tope sectorial que sí cumplen los demás optimizadores."""
+    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
+    cap_sec = cfg["constraints"]["sector_cap_stocks"]
+    sectors = cfg.get("sectors", {})
+    groups = {}
+    for i, t in enumerate(tickers):
+        if sectors.get(t):
+            groups.setdefault(sectors[t], []).append(i)
+    out = np.clip(w, 0, None)
+    out = out / out.sum()
+    for _ in range(200):
+        excess = 0.0
+        over = np.clip(out - caps, 0, None)
+        excess += over.sum(); out -= over
+        for idx in groups.values():
+            tot = out[idx].sum()
+            if tot > cap_sec + 1e-12:
+                cut = (tot - cap_sec) * out[idx] / tot
+                out[idx] -= cut; excess += cut.sum()
+        if excess < 1e-12:
+            break
+        room = caps - out
+        for idx in groups.values():
+            room_sec = cap_sec - out[idx].sum()
+            if room_sec < room[idx].sum():
+                room[idx] *= max(room_sec, 0) / room[idx].sum() \
+                    if room[idx].sum() > 0 else 0
+        room = np.clip(room, 0, None)
+        if room.sum() <= 1e-12:
+            raise RuntimeError("HRP: sin espacio para redistribuir bajo topes")
         out += excess * room / room.sum()
     return out / out.sum()
 

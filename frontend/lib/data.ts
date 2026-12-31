@@ -29,6 +29,7 @@ export interface BacktestRow {
   estrategia: string; cagr: Num; vol: Num; sharpe: Num; sortino: Num;
   max_drawdown: Num; calmar: Num; ret_acumulado: Num;
   rotacion_mensual_media: Num; estabilidad_pesos: Num;
+  sharpe_diff_vs_ew?: Num; ic95_lo?: Num; ic95_hi?: Num;
 }
 export interface RankingRow {
   ticker: string; ret_esperado: Num; sharpe_hist: Num; vol: Num; max_dd: Num;

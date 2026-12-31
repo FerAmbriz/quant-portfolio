@@ -20,3 +20,7 @@ for f in rep.glob("backtest_*.csv"):
 risk = json.load(open(rep / "risk.json"))
 assert risk["cvar99_hist_1d"] >= risk["var99_hist_1d"] > 0
 print(f"SMOKE OK — {rep.name}: pesos suman 1, MC ordenado, backtests sin NaN, CVaR>=VaR")
+
+# Tests unitarios sintéticos de las correcciones (sin red ni datos)
+import runpy
+runpy.run_path(str(ROOT / "tests" / "unit_correcciones.py"), run_name="__main__")
