@@ -24,3 +24,4 @@ print(f"SMOKE OK — {rep.name}: pesos suman 1, MC ordenado, backtests sin NaN, 
 # Tests unitarios sintéticos de las correcciones (sin red ni datos)
 import runpy
 runpy.run_path(str(ROOT / "tests" / "unit_correcciones.py"), run_name="__main__")
+runpy.run_path(str(ROOT / "tests" / "unit_v2.py"), run_name="__main__")

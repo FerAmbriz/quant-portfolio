@@ -73,9 +73,66 @@ def fetch_ticker(ticker: str, start: str, max_age_hours: float = 20.0) -> pd.Dat
     return df[~df.index.duplicated(keep="last")].sort_index()
 
 
-def load_universe(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
-    """Devuelve (precios ajustados, precios cierre, contexto, reporte de validación)."""
-    tickers = cfg["etfs"] + cfg["stocks"]
+def universe_tickers(cfg: dict, mode: str | None = None) -> list[str]:
+    """Tickers del universo `mode` (default cfg['universe_mode']).
+
+    v2 fase 1: 'combined' = 18 ETFs + 28 acciones (v1); 'etf_clean' =
+    18 ETFs sin acciones. Configs viejos sin 'universes' caen al alias
+    legado etfs+stocks."""
+    mode = mode or cfg.get("universe_mode", "combined")
+    universes = cfg.get("universes") or {}
+    if mode in universes:
+        u = universes[mode]
+        return list(u.get("etfs", [])) + list(u.get("stocks", []))
+    if mode == "combined":
+        return list(cfg["etfs"]) + list(cfg["stocks"])
+    raise ValueError(f"Universo desconocido: {mode!r} "
+                     f"(disponibles: {sorted(universes) or ['combined']})")
+
+
+def etf_tickers(cfg: dict) -> set[str]:
+    """Todos los tickers ETF de cualquier universo (para topes por tipo)."""
+    out = set(cfg.get("etfs", []))
+    for u in (cfg.get("universes") or {}).values():
+        out.update(u.get("etfs", []))
+    return out
+
+
+def alignment_summary(prices: pd.DataFrame) -> dict:
+    """Cobertura/alineación del panel: filas completas (todos los activos
+    con precio), inicio común y cobertura por ticker dentro del span.
+    Función pura (testeable sin red)."""
+    complete = prices.dropna(how="any")
+    per_ticker = {}
+    for t in prices.columns:
+        col = prices[t]
+        first, last = col.first_valid_index(), col.last_valid_index()
+        span = col.loc[first:last] if first is not None else col
+        per_ticker[t] = {
+            "rows": int(col.notna().sum()),
+            "first": str(first.date()) if first is not None else None,
+            "last": str(last.date()) if last is not None else None,
+            "coverage_in_span": float(span.notna().mean()) if len(span) else 0.0,
+        }
+    return {
+        "n_tickers": int(prices.shape[1]),
+        "n_rows_panel": int(len(prices)),
+        "n_rows_complete": int(len(complete)),
+        "common_start": str(complete.index.min().date()) if len(complete) else None,
+        "common_end": str(complete.index.max().date()) if len(complete) else None,
+        "per_ticker": per_ticker,
+    }
+
+
+def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Devuelve (precios ajustados, precios cierre, contexto, reporte).
+
+    `mode` selecciona el universo (v2 fase 1); el reporte incluye
+    universe_mode, tickers y alignment (cobertura/alineación). Los CSV
+    limpios de 'combined' conservan los nombres v1; otros modos llevan
+    sufijo para no pisar el panel principal."""
+    mode = mode or cfg.get("universe_mode", "combined")
+    tickers = universe_tickers(cfg, mode)
     adj, close, report = {}, {}, {}
     for t in tickers:
         df = fetch_ticker(t, cfg["history_start"])
@@ -104,15 +161,19 @@ def load_universe(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, 
             report[t] = {"error": str(e)}
     context = pd.DataFrame(ctx).sort_index()
     CLEAN.mkdir(parents=True, exist_ok=True)
-    prices.to_csv(CLEAN / "adjclose.csv")
-    closes.to_csv(CLEAN / "close.csv")
+    suffix = "" if mode == "combined" else f"_{mode}"
+    prices.to_csv(CLEAN / f"adjclose{suffix}.csv")
+    closes.to_csv(CLEAN / f"close{suffix}.csv")
     context.to_csv(CLEAN / "context.csv")
     meta = {
         "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
         "as_of": str(prices.index.max().date()),
+        "universe_mode": mode,
+        "tickers": tickers,
+        "alignment": alignment_summary(prices),
         "validation": report,
     }
-    (CLEAN / "fetch_meta.json").write_text(json.dumps(meta, indent=1))
+    (CLEAN / f"fetch_meta{suffix}.json").write_text(json.dumps(meta, indent=1))
     return prices, closes, context, meta
 
 

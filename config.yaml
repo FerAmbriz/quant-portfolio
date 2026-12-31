@@ -1,4 +1,4 @@
-# Sistema Cuantitativo de Portafolios v1 — configuración central
+# Sistema Cuantitativo de Portafolios — configuración central (v1 + v2 fases 1-2)
 # Supuestos por defecto (Fernando puede cambiarlos): capital ilustrativo,
 # perfil moderado, costos 5 bps + slippage 5 bps.
 seed: 20261229
@@ -15,17 +15,67 @@ mc_block_days: 10
 constraints:
   max_weight_stock: 0.20
   max_weight_etf: 0.35
-  sector_cap_stocks: 0.40    # sobre grupos sectoriales de acciones
+  sector_cap_stocks: 0.40    # legado v1 (solo acciones); ver sector_cap
+  # v2 fase 1: topes consolidados. sector_cap agrupa el ETF sectorial con
+  # las acciones del mismo sector (XLK+AAPL+... <= 40%). Los topes por
+  # clase son holgados a propósito (límites de cordura contra degeneración
+  # 100% en una clase, NO ajustados para ganarle a 1/N): su efecto se mide
+  # en reports/ablation_v2.md.
+  sector_cap: 0.40
+  asset_class_caps:
+    equity: 0.95
+    bonds: 0.80
+    long_bonds: 0.50
+    gold_commod: 0.40
+  min_weight: 0.01           # posición mínima si se mantiene (0 o >=1%)
+  sigma_target: 0.10         # vol objetivo anual; se usa en fase 4 (vol targeting)
 profiles:                    # aversión al riesgo lambda en U = mu - lambda/2 * var
   conservador: 20.0
   moderado: 8.0
   agresivo: 3.0
-etfs: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV, XLP, XLU, GLD, TLT, IEF, SHY, VNQ, EFA, EEM, DBC]
-stocks: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH, XOM, COST,
-         HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO, ACN, MCD, LIN]
+# --- Universos v2 fase 1 -------------------------------------------------
+# universe_mode: universo principal (reporte/frontend). Se mantiene
+# "combined" por comparabilidad con v1 y compatibilidad de latest.json;
+# la corrida semanal ejecuta AMBOS (weekly_universes): combined en
+# reports/<corte>/ y etf_clean en reports/<corte>/etf_clean/.
+# etf_clean: 18 ETFs sin acciones individuales (sin sesgo de supervivencia
+# de mega-caps ni doble exposición SPY/QQQ<->acciones; incluye renta fija
+# SHY/IEF/TLT/TIP/LQD/HYG y oro/materias primas GLD/DBC).
+universe_mode: combined
+weekly_universes: [combined, etf_clean]
+universes:
+  combined:
+    etfs: &etfs_combined [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV, XLP, XLU, GLD, TLT, IEF, SHY, VNQ, EFA, EEM, DBC]
+    stocks: &stocks_combined [AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH, XOM, COST,
+             HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO, ACN, MCD, LIN]
+  etf_clean:
+    etfs: [SPY, IWM, EFA, EEM, SHY, IEF, TLT, TIP, LQD, HYG, GLD, DBC, VNQ, XLK, XLF, XLE, XLV, XLU]
+    stocks: []
+# Alias legado v1 (= combined) para exportador/frontend y código previo.
+etfs: *etfs_combined
+stocks: *stocks_combined
 benchmarks: [SPY, QQQ]
 context_series: ["^VIX", "^TNX", "^IRX"]
+# Clase de activo por ticker (priors fase 2 y topes por clase fase 1).
+# VNQ cuenta como equity (REITs cotizados, volatilidad tipo acción);
+# TIP como bonds; TLT separado como long_bonds por su duración extrema.
+asset_classes:
+  equity: [SPY, QQQ, IWM, DIA, EFA, EEM, VNQ, XLK, XLF, XLE, XLV, XLP, XLU,
+           AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH,
+           XOM, COST, HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO,
+           ACN, MCD, LIN]
+  bonds: [SHY, IEF, TIP, LQD, HYG]
+  long_bonds: [TLT]
+  gold_commod: [GLD, DBC]
+# Sector consolidado: ETF sectorial y acciones del mismo sector comparten
+# grupo (v2 fase 1). En v1 solo las acciones tenían sector.
 sectors:
+  XLK: Tecnologia
+  XLF: Financiero
+  XLE: Energia
+  XLV: Salud
+  XLP: Consumo basico
+  XLU: Servicios publicos
   AAPL: Tecnologia
   MSFT: Tecnologia
   NVDA: Tecnologia

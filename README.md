@@ -1,4 +1,4 @@
-# Sistema Cuantitativo de Portafolios — v1
+# Sistema Cuantitativo de Portafolios — v1 + v2 (fases 1-2)
 
 Pipeline de investigación cuantitativa y optimización de portafolios.
 **Educativo/de investigación; no es asesoría financiera personalizada.**
@@ -18,6 +18,19 @@ python3 -m venv .venv
 Salida en `reports/<fecha-corte>/`: `report.md`, tablas CSV, gráficos PNG,
 `run_meta.json` (corte, semilla, hash de config). Datos crudos cacheados en
 `data/raw/`, limpios en `data/clean/` (Yahoo Finance, adjclose).
+
+## Universos (v2 fase 1)
+La corrida semanal ejecuta **ambos** universos (`weekly_universes`):
+- `combined` (principal, alimenta `latest.json`): 18 ETFs + 28 acciones,
+  en `reports/<corte>/`. Comparable con v1; lleva sesgo de supervivencia.
+- `etf_clean`: 18 ETFs sin acciones (SPY, IWM, EFA, EEM, SHY, IEF, TLT,
+  TIP, LQD, HYG, GLD, DBC, VNQ, XLK, XLF, XLE, XLV, XLU), en
+  `reports/<corte>/etf_clean/`. Sin doble exposición SPY/QQQ↔mega-caps.
+`--universe combined|etf_clean|both` selecciona; `universe_mode` en config
+es el principal. Topes consolidados: sector (ETF sectorial + acciones del
+sector) ≤40%, clase de activo holgada, posición mínima 1% (0 o ≥1%).
+Ablación acumulativa y veredictos: `reports/ablation_v2.md`
+(`scripts/ablation_v2.py --phase N`).
 
 ## Módulos (`src/`)
 - `data` ingesta/validación · `stats_eda` EDA y pruebas · `covariance`

@@ -22,9 +22,11 @@ def table(df: pd.DataFrame, pct_cols=(), d=2) -> str:
 
 
 def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
-                 mc, ranking, bt, eda, diag, run_meta, dropped) -> str:
+                 mc, ranking, bt, eda, diag, run_meta, dropped,
+                 universe_mode="combined") -> str:
     L = []
-    L.append(f"# Informe semanal — Sistema Cuantitativo de Portafolios (v1)")
+    L.append(f"# Informe semanal — Sistema Cuantitativo de Portafolios "
+             f"(universo {universe_mode})")
     L.append(f"\n**Corte de datos:** {as_of} · **Capital de referencia (ilustrativo):** "
              f"${cfg['capital_usd']:,} USD · **Tasa libre de riesgo:** {run_meta['rf_label']} · "
              f"**Semilla:** {cfg['seed']}")
@@ -32,7 +34,13 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              "personalizada ni una recomendación de compra/venta. Ningún rendimiento "
              "está garantizado; los rendimientos esperados son estimaciones de modelo "
              "con incertidumbre alta.")
-    L.append("\n> ⚠️ **Sesgo de supervivencia/selección:** las acciones del universo son "
+    if universe_mode == "etf_clean":
+        L.append("\n> Universo **etf_clean** (v2 fase 1): solo ETFs, sin "
+                 "acciones individuales; no hay sesgo de supervivencia de "
+             "mega-caps ni doble exposición SPY/QQQ↔acciones, pero la "
+                 "elección de estos 18 ETFs también se hizo con retrospectiva.")
+    if universe_mode != "etf_clean":
+        L.append("\n> ⚠️ **Sesgo de supervivencia/selección:** las acciones del universo son "
              "mega-caps y defensivas conocidas *hoy*, elegidas con retrospectiva. Eso "
              "infla los backtests frente a lo que un inversionista habría elegido en el "
              "pasado. Interpreta el walk-forward como cota optimista, no como promesa. "

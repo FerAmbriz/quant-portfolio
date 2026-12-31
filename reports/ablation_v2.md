@@ -1,0 +1,100 @@
+# Ablación v2 — registro acumulativo
+
+Reglas: ningún modelo reemplaza al baseline v1 sin evidencia OOS; cero look-ahead
+(HMM solo probabilidades filtradas); parámetros en config.yaml + run_meta.json;
+misma descarga de datos por comparación; semillas fijas (seed 20261229).
+
+## v1_baseline (protocolo inicial, 2026-12-31)
+
+- Código: main tras merge PR A (dab5043; contenido local f0ec7fe).
+- Datos: corte 2026-12-30, Yahoo adjclose, caché snapshot; rf ^IRX 4.30%.
+- Config sha256: f30353eaf2e695749bb9fcf0eac9f31d9718a4d7355017306aa8c297c25b2f2d
+- Universo combined: 18 ETFs + 28 acciones. Walk-forward rodante mensual,
+  costos 5+5 bps con deriva, Sharpe/Sortino con serie diaria rf.
+- Turnover anualizado = rotación mensual media × 12 (Σ|Δw|).
+- Posiciones >1%: pesos actuales del portafolio (weights.csv), no promedio OOS.
+- IC95: block bootstrap pareado ΔSharpe vs equal_weight (1/N).
+
+| Etapa | Estrategia | Sharpe | CAGR | Vol | MaxDD | Calmar | Turnover anual | Pos >1% | IC95 ΔSharpe vs 1/N |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| v1_baseline | min_varianza | 0.484 | 4.30% | 4.10% | -11.53% | 0.373 | 0.294 | 11 | [-1.016, 0.017] |
+| v1_baseline | max_sharpe | 0.687 | 6.99% | 6.83% | -11.52% | 0.607 | 1.172 | 11 | [-0.861, 0.254] |
+| v1_baseline | risk_parity | 0.853 | 13.79% | 13.52% | -31.97% | 0.431 | 0.346 | 42 | [-0.224, 0.067] |
+| v1_baseline | hrp | 0.831 | 8.12% | 6.91% | -15.40% | 0.527 | 0.522 | 27 | [-0.307, 0.069] |
+| v1_baseline | max_diversificacion | 0.862 | 7.05% | 5.41% | -13.74% | 0.514 | 0.371 | 19 | [-0.548, 0.335] |
+| v1_baseline | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| v1_baseline | perfil_conservador | 0.735 | 7.76% | 7.41% | -14.73% | 0.527 | 0.643 | 22 | [-0.562, 0.098] |
+| v1_baseline | perfil_moderado | 0.777 | 10.46% | 10.57% | -20.66% | 0.506 | 0.894 | 25 | [-0.461, 0.072] |
+| v1_baseline | perfil_agresivo | 0.835 | 13.87% | 13.98% | -26.25% | 0.529 | 1.072 | 26 | [-0.352, 0.068] |
+| v1_baseline | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — |  | [-0.431, -0.106] |
+| v1_baseline | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — |  | [-0.576, 0.145] |
+Lectura: 1/N gana en Sharpe (0.960); ningún ΔSharpe vs 1/N es significativo
+salvo SPY/QQQ buy&hold (peores). Los optimizadores recortan vol/drawdown a
+costa de CAGR. Sesgo de supervivencia del universo combined presente.
+
+## Fase 1 — universo etf_clean + topes consolidados (2026-12-31)
+
+- Código: rama feat/v2-rigor-matematico; config universe_mode=combined
+  (principal) + weekly_universes=[combined, etf_clean]. etf_clean = 18 ETFs
+  (SPY,IWM,EFA,EEM,SHY,IEF,TLT,TIP,LQD,HYG,GLD,DBC,VNQ,XLK,XLF,XLE,XLV,XLU),
+  cobertura completa 2010-01-04..2026-12-30 (TIP descargado de Yahoo; resto
+  caché snapshot del corte 2026-12-30).
+- Topes consolidados: sector (ETF sectorial + acciones del sector) ≤40%,
+  clase equity ≤95% / bonds ≤80% / long_bonds ≤50% / gold_commod ≤40%
+  (holgados, no ajustados), posición mínima 1% (0 o ≥1%, post-proceso;
+  cede ante factibilidad de topes). sigma_target=10% en config (fase 4).
+- Ablación: misma descarga, índice común completo 2013-01-03..2026-12-30,
+  OOS idéntico desde 2016-01-05 para ambos universos (equal_weight combined
+  reproduce v1_baseline: Sharpe 0.960). Pos >1% = último rebalanceo OOS.
+  CSV: reports/ablation_phase1.csv (`scripts/ablation_v2.py --phase 1`).
+
+| Etapa | Estrategia | Sharpe | CAGR | Vol | MaxDD | Calmar | Turnover anual | Pos >1% (último) | IC95 ΔSharpe vs 1/N |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| fase1_combined_topes | min_varianza | 0.438 | 4.10% | 4.10% | -11.49% | 0.357 | 0.283 | 10 | [-1.082, -0.008] |
+| fase1_combined_topes | max_sharpe | 0.667 | 6.82% | 6.79% | -11.43% | 0.597 | 1.182 | 11 | [-0.898, 0.246] |
+| fase1_combined_topes | risk_parity | 0.815 | 13.16% | 13.47% | -31.97% | 0.412 | 0.354 | 44 | [-0.285, 0.045] |
+| fase1_combined_topes | hrp | 0.437 | 4.62% | 5.39% | -11.10% | 0.416 | 1.263 | 18 | [-1.160, -0.045] |
+| fase1_combined_topes | max_diversificacion | 0.795 | 6.60% | 5.32% | -13.66% | 0.483 | 0.380 | 19 | [-0.653, 0.301] |
+| fase1_combined_topes | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase1_combined_topes | perfil_conservador | 0.587 | 6.30% | 6.89% | -12.92% | 0.488 | 0.779 | 26 | [-0.836, 0.049] |
+| fase1_combined_topes | perfil_moderado | 0.691 | 9.30% | 10.31% | -19.20% | 0.484 | 1.116 | 35 | [-0.612, 0.046] |
+| fase1_combined_topes | perfil_agresivo | 0.802 | 13.42% | 14.07% | -25.65% | 0.523 | 1.318 | 31 | [-0.428, 0.068] |
+| fase1_combined_topes | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase1_combined_topes | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+| fase1_etf_clean | min_varianza | 0.300 | 3.45% | 3.89% | -11.03% | 0.313 | 0.275 | 8 | [-0.754, 0.087] |
+| fase1_etf_clean | max_sharpe | 0.500 | 5.37% | 6.24% | -10.75% | 0.499 | 1.365 | 8 | [-0.626, 0.325] |
+| fase1_etf_clean | risk_parity | 0.636 | 5.95% | 5.72% | -12.71% | 0.468 | 0.329 | 18 | [-0.244, 0.235] |
+| fase1_etf_clean | hrp | 0.300 | 3.91% | 5.64% | -13.51% | 0.290 | 0.728 | 11 | [-0.807, 0.055] |
+| fase1_etf_clean | max_diversificacion | 0.462 | 4.69% | 5.22% | -13.95% | 0.336 | 0.313 | 11 | [-0.521, 0.216] |
+| fase1_etf_clean | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase1_etf_clean | perfil_conservador | 0.433 | 4.89% | 6.15% | -15.13% | 0.323 | 0.608 | 17 | [-0.519, 0.124] |
+| fase1_etf_clean | perfil_moderado | 0.490 | 6.28% | 8.47% | -17.89% | 0.351 | 0.861 | 18 | [-0.437, 0.165] |
+| fase1_etf_clean | perfil_agresivo | 0.518 | 7.65% | 10.95% | -21.33% | 0.359 | 1.060 | 18 | [-0.398, 0.170] |
+| fase1_etf_clean | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase1_etf_clean | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+
+Lectura honesta fase 1:
+- **etf_clean funciona como universo limpio**: 1/N Sharpe 0.623 con vol
+  10.49% y MaxDD -24.02% (vs combined 1/N 0.960/14.69%/-29.56%, inflado por
+  sesgo de supervivencia). Ningún optimizador supera a 1/N en Sharpe de
+  forma significativa (todos los IC95 incluyen 0); risk_parity es el mejor
+  punto (0.636, vol 5.72%, MaxDD -12.71%) y los perfiles recortan vol/DD a
+  costa de CAGR. SPY/QQQ buy&hold ganan en CAGR con mucha más vol/DD.
+- **Costo medible de topes consolidados + min_weight en combined** vs
+  v1_baseline: perfil_moderado Sharpe 0.777→0.691, conservador 0.735→0.587,
+  y HRP se degrada fuerte (0.831→0.437, turnover 0.522→1.263): podar
+  posiciones <1% de 46 activos cada mes y redistribuir rompe la jerarquía
+  HRP y genera rotación. Se mantienen por ser defaults aprobados y límites
+  de riesgo (no se ajustan para ganarle a 1/N), pero queda marcado para
+  fase 3: min_weight dentro del optimizador (cvxpy) en vez de post-proceso,
+  y/o no-trade zones (fase 5).
+- Default de universo: se queda combined como principal (comparabilidad y
+  latest.json); ambos corren semanalmente. etf_clean es la referencia sin
+  sesgo para juzgar métodos en fases siguientes.
+
+## Fases v2 restantes
+3. Motor cvxpy + turnover + robusto/mean-CVaR/NCO (incl. min_weight dentro
+del optimizador). 4. HMM multivariado + Σ por régimen + vol targeting
+(sigma_target). 5. DSR, IC stationary bootstrap, no-trade zones,
+Kupiec/Christoffersen, EVT, atribución por factores, FHS, IC/ICIR ranking.
+6. Reportes/frontend v2.
