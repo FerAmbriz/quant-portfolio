@@ -59,9 +59,11 @@ def main():
     tickers = list(est.columns)
     rf = cfg["risk_free_fallback"]
     rf_label = f"supuesto {pct(rf)} (fallback)"
+    rf_series = rf  # escalar fallback; serie si ^IRX descargó
     if "^IRX" in context and context["^IRX"].notna().any():
-        rf = float(context["^IRX"].dropna().iloc[-1]) / 100
-        rf_label = f"^IRX último valor {pct(rf,2)}"
+        rf_series = (context["^IRX"] / 100).dropna()
+        rf = float(rf_series.iloc[-1])
+        rf_label = f"^IRX último valor {pct(rf,2)} (serie histórica en backtest)"
 
     # --- EDA (historia completa por activo) ---
     eda = asset_stats(returns_all[tickers], prices[tickers], rf)
@@ -145,20 +147,20 @@ def main():
                    "solo_acciones": [t for t in cfg["stocks"] if t in tickers]}
         for sleeve, ts in sleeves.items():
             for window in ("rolling", "expanding"):
-                bt = walk_forward(returns_all, ts, cfg, rf, window)
+                bt = walk_forward(returns_all, ts, cfg, rf_series, window)
                 oos_start = min(r.index.min() for r in bt["daily"].values() if len(r))
                 bench = {
                     "SPY_buy_hold": returns_all["SPY"].loc[oos_start:].dropna(),
                     "QQQ_buy_hold": returns_all["QQQ"].loc[oos_start:].dropna(),
                 }
-                summ = summarize_backtest(bt, bench, rf)
+                summ = summarize_backtest(bt, bench, rf_series)
                 summ.to_csv(out / f"backtest_{sleeve}_{window}.csv")
                 bt_summaries[f"{sleeve}_{window}"] = summ
                 if sleeve == "combinado" and window == "rolling":
                     curves = {**bt["daily"], **bench}
                     regime = regime_split(bt["daily"]["max_sharpe"],
                                           returns_all["SPY"],
-                                          context.get("^VIX"), rf)
+                                          context.get("^VIX"), rf_series)
                     regime.to_csv(out / "regimes_maxsharpe.csv")
                     pd.DataFrame({k: v for k, v in bt["daily"].items()}).to_csv(
                         out / "oos_daily_returns.csv")

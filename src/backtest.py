@@ -13,9 +13,22 @@ from .stats_eda import perf_metrics
 TD = 252
 
 
+def _rf_at(rf, date: pd.Timestamp, fallback: float) -> float:
+    """rf anual conocido ANTES de `date` (estrictamente anterior: sin
+    look-ahead). rf escalar se devuelve tal cual."""
+    if isinstance(rf, pd.Series):
+        past = rf[rf.index < date].dropna()
+        return float(past.iloc[-1]) if len(past) else fallback
+    return float(rf)
+
+
 def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
-                 rf: float, window: str = "rolling") -> dict:
-    """Devuelve retornos diarios OOS por optimizador + rotación y pesos."""
+                 rf, window: str = "rolling") -> dict:
+    """Devuelve retornos diarios OOS por optimizador + rotación y pesos.
+
+    rf: escalar anual o serie anual (^IRX/100). En cada rebalanceo solo se
+    usa el último ^IRX anterior a esa fecha (nunca el valor actual/futuro,
+    que era el sesgo anterior: rf de hoy aplicado a todo el historial)."""
     rets = returns[tickers].dropna()
     min_hist = cfg["backtest_min_history_years"] * TD
     cost_rate = (cfg["transaction_cost_bps"] + cfg["slippage_bps"]) / 1e4
@@ -36,9 +49,10 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         seg = rets.loc[date:nxt]
         if i + 1 < len(rebalance_dates):
             seg = seg.iloc[:-1]
+        rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         for s in strategies:
             fn = OPTIMIZERS[s]
-            w = fn(mu, cov, tickers, cfg, rf) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
+            w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
             turn = float(np.abs(w - prev_w[s]).sum() / 2)
             turnover[s].append(turn)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))
@@ -52,7 +66,7 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
 
 
 def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
-                       rf: float) -> pd.DataFrame:
+                       rf) -> pd.DataFrame:
     rows = {}
     for s, r in bt["daily"].items():
         m = perf_metrics(r, rf)
@@ -66,7 +80,7 @@ def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
 
 
 def regime_split(port_ret: pd.Series, spy_ret: pd.Series,
-                 vix: pd.Series, rf: float) -> pd.DataFrame:
+                 vix: pd.Series, rf) -> pd.DataFrame:
     spy_price = (1 + spy_ret).cumprod()
     trend = spy_price > spy_price.rolling(200).mean()
     idx = port_ret.index.intersection(trend.dropna().index)
