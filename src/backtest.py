@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .covariance import covariance_matrices, expected_returns
-from .optimize import OPTIMIZERS
+from .optimize import OPTIMIZERS, utility
 from .stats_eda import perf_metrics
 
 TD = 252
@@ -34,7 +34,9 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
     cost_rate = (cfg["transaction_cost_bps"] + cfg["slippage_bps"]) / 1e4
     rebalance_dates = rets.index[min_hist:].to_series().groupby(
         [rets.index[min_hist:].year, rets.index[min_hist:].month]).first().tolist()
-    strategies = list(OPTIMIZERS)
+    # optimizadores + perfiles utility() (conservador/moderado/agresivo):
+    # añadir perfiles no altera pesos ni retornos de las demás estrategias
+    strategies = list(OPTIMIZERS) + [f"perfil_{k}" for k in cfg["profiles"]]
     daily = {s: pd.Series(dtype=float) for s in strategies}
     turnover = {s: [] for s in strategies}
     weights_hist = {s: [] for s in strategies}
@@ -51,8 +53,12 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
             seg = seg.iloc[:-1]
         rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         for s in strategies:
-            fn = OPTIMIZERS[s]
-            w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
+            if s.startswith("perfil_"):
+                w = utility(mu, cov, tickers, cfg,
+                            cfg["profiles"][s.removeprefix("perfil_")])
+            else:
+                fn = OPTIMIZERS[s]
+                w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
             turn = float(np.abs(w - prev_w[s]).sum() / 2)
             turnover[s].append(turn)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))
