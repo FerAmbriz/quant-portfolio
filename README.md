@@ -7,10 +7,13 @@ Sin operaciones reales automáticas.
 ## Uso
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install numpy pandas scipy scikit-learn statsmodels matplotlib pyyaml tabulate
+.venv/bin/pip install -r requirements.txt
 .venv/bin/python run_weekly.py            # pipeline completo
 .venv/bin/python run_weekly.py --skip-backtest
+.venv/bin/python run_timing.py            # score de oportunidad + HMM
 .venv/bin/python tests/smoke.py           # verificaciones de cordura
+.venv/bin/python tests/smoke_timing.py
+.venv/bin/python scripts/export_frontend_data.py  # -> frontend/data/latest.json
 ```
 Salida en `reports/<fecha-corte>/`: `report.md`, tablas CSV, gráficos PNG,
 `run_meta.json` (corte, semilla, hash de config). Datos crudos cacheados en
@@ -32,8 +35,8 @@ ancla 8% + tilt momentum 12-1, techo 16%.
 
 ## Limitaciones conocidas
 Sesgo de supervivencia en acciones (mega-caps de hoy), doble exposición
-SPY/QQQ ↔ mega-caps, datos gratuitos sin segunda fuente, sin factores/GARCH/
-HMM (v2), sin impuestos.
+SPY/QQQ ↔ mega-caps, datos gratuitos sin segunda fuente, sin factores/GARCH
+(v2; el HMM entró vía timing), sin impuestos.
 
 ## Timing / oportunidad de compra (2026-12-30)
 `src/timing.py` + `run_timing.py`: score 0-100 mensual (tendencia, contrarian,
@@ -42,3 +45,30 @@ macro/geopolítico por proxies de mercado, estacionalidad encogida), validación
 walk-forward vs buy&hold/DCA y adenda `reports/<corte>/timing.md`.
 Veredicto primera corrida (2013-2026): sin alfa de timing fuera de muestra;
 recorta drawdown a costa de CAGR. Tests: `tests/smoke_timing.py`.
+
+## Frontend y despliegue (GitHub Pages)
+Sitio público: https://ferambriz.github.io/quant-portfolio/
+`frontend/` es una app Next.js (export estático, `basePath=/quant-portfolio`)
+que renderiza solo salidas del pipeline desde `frontend/data/latest.json`,
+generado por `scripts/export_frontend_data.py` a partir de `reports/<corte>/`.
+Desarrollo local:
+```bash
+cd frontend && npm ci && BASE_PATH= npm run dev   # http://localhost:3000
+BASE_PATH=/quant-portfolio npm run build          # export en frontend/out/
+```
+
+## Automatización (GitHub Actions)
+- `.github/workflows/ci.yml`: en cada push a `main` y PR corre los smoke
+  tests (pipeline + timing sin look-ahead), el exportador y el build del
+  frontend.
+- `.github/workflows/deploy.yml`: al cambiar `frontend/**` en `main`
+  reconstruye y despliega en GitHub Pages con los datos ya commiteados.
+- `.github/workflows/weekly.yml`: **viernes 22:30 UTC** (tras el cierre de
+  EE. UU.) y manual (`workflow_dispatch`): descarga datos frescos de Yahoo
+  (sin caché en el repo), corre `run_weekly.py` + `run_timing.py`, smoke
+  tests, exporta `latest.json`, commitea `reports/` + datos (auditoría) y
+  despliega el sitio actualizado.
+- Ojo: GitHub pausa los workflows programados en repos públicos tras 60
+  días sin actividad; un push o un run manual los reactiva. Yahoo puede
+  limitar IPs de Actions: el fetcher reintenta con backoff y, si una serie
+  de contexto/timing falla, se omite y se documenta.
