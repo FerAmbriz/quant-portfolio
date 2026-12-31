@@ -37,7 +37,12 @@ def _solve(obj, jac, n, tickers, cfg):
     res = minimize(obj, np.full(n, 1 / n), jac=jac, bounds=_bounds(tickers, cfg),
                    constraints=cons, method="SLSQP",
                    options={"maxiter": 500, "ftol": 1e-10})
+    if not res.success:
+        raise RuntimeError(
+            f"Optimización SLSQP no convergió (status={res.status}): {res.message}")
     w = np.clip(res.x, 0, None)
+    if not np.isfinite(w).all() or w.sum() <= 0:
+        raise RuntimeError("Optimización SLSQP devolvió pesos no finitos o suma <= 0")
     return w / w.sum()
 
 
@@ -68,15 +73,24 @@ def utility(mu, cov, tickers, cfg, lam, gamma=0.03):
 
 
 def risk_parity(mu, cov, tickers, cfg):
+    """Iguala contribuciones al riesgo NORMALIZADAS: rc_i / sum(rc) = 1/n,
+    con rc_i = w_i (Σw)_i. Objetivo: sum((rc_i/σ²_p − 1/n)²), bien escalado
+    (el objetivo sin normalizar es ~σ⁴ y SLSQP se detiene por ftol)."""
     S = cov.values
+    n = len(tickers)
     def obj(w):
         rc = w * (S @ w)
-        return np.sum((rc - rc.mean()) ** 2)
+        rcn = rc / rc.sum()
+        return np.sum((rcn - 1 / n) ** 2)
     def jac(w):
-        rc = w * (S @ w)
-        d = 2 * (rc - rc.mean())
-        return d * (S @ w) + S @ (d * w) - d.mean() * (S @ w) - S @ (np.full_like(w, d.mean()) * w)
-    return _solve(obj, jac, len(tickers), tickers, cfg)
+        Sw = S @ w
+        rc = w * Sw
+        v = rc.sum()                      # varianza del portafolio
+        rcn = rc / v
+        g = 2 * (rcn - 1 / n)             # d obj / d rcn
+        # d rcn = (d rc − rcn d v)/v;  d rc = diag(Sw)dw + diag(w)S dw;  d v = 2 Sw·dw
+        return (g * Sw + S @ (g * w) - 2 * Sw * (rcn @ g)) / v
+    return _solve(obj, jac, n, tickers, cfg)
 
 
 def max_diversification(mu, cov, tickers, cfg):
