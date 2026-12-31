@@ -1,0 +1,83 @@
+name: Actualización semanal y deploy
+
+# Corre el pipeline completo tras el cierre del viernes en EE. UU.
+# (22:30 UTC = 16:30 CST / 17:30 CDT, mercado cerrado), exporta los
+# datos del frontend, commitea reportes + latest.json para auditoría y
+# despliega el sitio en GitHub Pages.
+# Nota: GitHub pausa los workflows programados en repos públicos tras
+# 60 días sin actividad en el repo; un push o un run manual los reactiva.
+"on":
+  schedule:
+    - cron: "30 22 * * 5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias Python
+        run: pip install -r requirements.txt
+      - name: Pipeline semanal (datos Yahoo frescos, sin caché en el repo)
+        run: python run_weekly.py
+      - name: Etapa timing (score de oportunidad + HMM)
+        run: python run_timing.py
+      - name: Smoke tests sobre la corrida nueva
+        run: |
+          python tests/smoke.py
+          python tests/smoke_timing.py
+      - name: Exportar datos del frontend
+        run: python scripts/export_frontend_data.py
+      - name: Commitear reportes y datos actualizados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports frontend/data/latest.json
+          if git diff --cached --quiet; then
+            echo "Sin cambios que commitear."
+          else
+            CORTE=$(python -c "import json; print(json.load(open('frontend/data/latest.json'))['meta']['as_of'])")
+            git commit -m "Actualización semanal automática (corte $CORTE)"
+            git push
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias del frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Build estático (Next.js export)
+        working-directory: frontend
+        run: npm run build
+        env:
+          BASE_PATH: /quant-portfolio
+      - name: Configurar GitHub Pages (habilita si no existe)
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Subir artefacto de Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/out
+      - name: Desplegar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
