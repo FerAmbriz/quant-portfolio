@@ -29,6 +29,7 @@ export interface BacktestRow {
   estrategia: string; cagr: Num; vol: Num; sharpe: Num; sortino: Num;
   max_drawdown: Num; calmar: Num; ret_acumulado: Num;
   rotacion_mensual_media: Num; estabilidad_pesos: Num;
+  sharpe_diff_vs_ew?: Num; ic95_lo?: Num; ic95_hi?: Num;
 }
 export interface RankingRow {
   ticker: string; ret_esperado: Num; sharpe_hist: Num; vol: Num; max_dd: Num;
@@ -118,9 +119,6 @@ export const ETIQUETAS: Record<string, string> = {
   hrp: "HRP (López de Prado)",
   max_diversificacion: "Máxima diversificación",
   equal_weight: "Equal weight (1/N)",
-  perfil_conservador: "Perfil conservador",
-  perfil_moderado: "Perfil moderado",
-  perfil_agresivo: "Perfil agresivo",
   SPY_buy_hold: "SPY buy & hold",
   QQQ_buy_hold: "QQQ buy & hold",
   normal: "Normal",

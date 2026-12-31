@@ -146,7 +146,9 @@ export default function Page() {
               <strong>ningún optimizador superó a la estrategia simple en
               Sharpe</strong>; su complejidad, por ahora, no se justifica por
               rendimiento ajustado por riesgo (sí reduce volatilidad y
-              drawdown, a costa de CAGR).
+              drawdown, a costa de CAGR). Con IC95 pareado contra 1/N, la
+              mayoría de diferencias incluye 0: ni siquiera la ventaja de
+              equal weight es estadísticamente concluyente.
             </p>
             <p>
               <strong>Veredicto de timing:</strong> el score de oportunidad{" "}
@@ -509,13 +511,13 @@ export default function Page() {
           <MathBlock
             formulas={[
               "Normal / t-Student:  retornos diarios bivariados (portafolio, SPY) ~ N(μ_d, Σ_d) o t_ν escalada a igual covarianza",
-              "Block bootstrap:  bloques contiguos de 10 días remuestreados con reemplazo, pareados portafolio/SPY",
+              "Block bootstrap:  bloques de 10 días pareados, recentrados al mismo μ (portafolio y SPY) que normal/t: solo difiere la forma, no la media",
               "Retorno al horizonte h:  R_h = Π_{t=1..h} (1 + r_t) − 1 ,  h ∈ {21, 63, 126, 252} días",
               "Prob. de pérdida = fracción de trayectorias con R_h < 0 ;  prob. de superar SPY = fracción con R_h > R_h^{SPY}",
             ]}
             archivo="src/montecarlo.py"
             codigo={`    # --- block bootstrap pareado ---
-    hist = both.values
+    hist = _recenter(both.values, mu_d)  # mismo mu que normal/t
     block = cfg["mc_block_days"]
     n_blocks = int(np.ceil(max_days / block))
     starts = rng.integers(0, len(hist) - block, size=(n, n_blocks))
@@ -538,7 +540,7 @@ export default function Page() {
             <p>
               Rebalanceo mensual sin look-ahead: en cada fecha solo se usa
               información anterior, con costos de {num(meta.costos_bps, 0)} bps
-              por rotación (5 bps de costo + 5 bps de slippage). Universo
+              por nocional operado (5 bps de costo + 5 bps de slippage sobre Σ|w_objetivo − w_derivado|; los pesos derivan entre rebalanceos). Universo
               combinado, ventana rodante de 3 años. Aquí es donde la
               complejidad tenía que demostrar algo — y no lo hizo en Sharpe.
             </p>
@@ -546,7 +548,7 @@ export default function Page() {
         >
           <Table
             caption="Combinado · ventana rodante (fuera de muestra, con costos)"
-            headers={["Estrategia", "CAGR", "Volatilidad", "Sharpe", "Sortino", "Drawdown máx.", "Calmar", "Retorno acumulado", "Rotación mensual", "Estabilidad de pesos"]}
+            headers={["Estrategia", "CAGR", "Volatilidad", "Sharpe", "Sortino", "Drawdown máx.", "Calmar", "Retorno acumulado", "Rotación mensual", "Estabilidad de pesos", "ΔSharpe vs 1/N", "IC95 ΔSharpe"]}
           >
             {btRolling.map((r) => (
               <tr
@@ -563,6 +565,8 @@ export default function Page() {
                 <td>{pct(r.ret_acumulado, 0)}</td>
                 <td>{r.rotacion_mensual_media == null ? NA : pct(r.rotacion_mensual_media)}</td>
                 <td>{num(r.estabilidad_pesos)}</td>
+                <td>{num(r.sharpe_diff_vs_ew)}</td>
+                <td>{r.ic95_lo == null ? NA : `[${num(r.ic95_lo)}, ${num(r.ic95_hi)}]`}</td>
               </tr>
             ))}
           </Table>
@@ -653,8 +657,8 @@ export default function Page() {
           <MathBlock
             formulas={[
               "En cada rebalanceo t:  μ, Σ se estiman solo con datos < t (rodante 3 años o expandible)",
-              "Rotación = ½·Σᵢ |wᵢ^{nuevo} − wᵢ^{previo}| ;  costo = rotación × " + num(meta.costos_bps, 0) + " bps, cargado el primer día",
-              "Sharpe OOS = (media diaria − r_f/252) / σ_diaria × √252, sobre retornos ya netos de costos",
+              "Costo = Σᵢ |wᵢ^{objetivo} − wᵢ^{derivado}| × " + num(meta.costos_bps, 0) + " bps por operación, cargado el primer día; entre rebalanceos los pesos derivan con los precios",
+              "Sharpe OOS sobre exceso diario vs serie ^IRX histórica (en cada rebalanceo solo rf anterior a la fecha), retornos ya netos de costos; IC95 = block bootstrap pareado de Sharpe − Sharpe(1/N)",
             ]}
             archivo="src/backtest.py"
             codigo={`        for s in strategies:
@@ -1077,7 +1081,7 @@ export default function Page() {
             </li>
             <li>
               <strong>Validación:</strong> walk-forward mensual sin look-ahead
-              con costos de {num(meta.costos_bps, 0)} bps por rotación, en
+              con costos de {num(meta.costos_bps, 0)} bps por nocional operado, en
               universos combinado / solo ETFs / solo acciones y ventanas
               rodante y expandible, contra SPY/QQQ buy &amp; hold y equal weight.
             </li>
@@ -1098,7 +1102,7 @@ export default function Page() {
             <li>
               Tasa libre de riesgo: {meta.rf_label} ({pct(meta.rf, 2)}).
             </li>
-            <li>Costos: {num(meta.costos_bps, 0)} bps por rotación (5 de costo + 5 de slippage).</li>
+            <li>Costos: {num(meta.costos_bps, 0)} bps por operación sobre Σ|Δw| vs pesos derivados (5 de costo + 5 de slippage).</li>
             <li>Semilla aleatoria fija: {int(meta.seed)} (reproducibilidad, no verdad).</li>
             <li>Fuente única de datos, sin validación cruzada con una segunda fuente.</li>
           </ul>
@@ -1251,7 +1255,7 @@ export default function Page() {
           {fechaLarga(meta.as_of)}; timing al {fechaLarga(meta.timing_as_of)};
           datos generados el {meta.generated_at_utc.slice(0, 10)} (UTC).
           Semilla: {int(meta.seed)}. Costos modelados:{" "}
-          {num(meta.costos_bps, 0)} bps por rotación.
+          {num(meta.costos_bps, 0)} bps por nocional operado.
           {meta.config_sha256
             ? ` Hash de configuración: ${meta.config_sha256.slice(0, 12)}…`
             : ""}
