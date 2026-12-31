@@ -4,7 +4,8 @@ Score 0-100 (mayor = mejor momento de entrada a 3-6 meses según el modelo)
 que combina, SIN look-ahead (señales en t usan solo datos <= t):
   - tendencia/momentum (SPY vs MA200, momentum 12-1)
   - extensión contrarian (drawdown desde máximo, RSI, distancia a MA50)
-  - régimen HMM gaussiano de 3 estados (retorno SPY + cambio log VIX),
+  - régimen HMM gaussiano de 3 estados (features: log-VIX y volatilidad
+    realizada de 21 días del SPY),
     EM propio, probabilidades FILTRADAS (forward), nunca suavizadas
   - estrés macro/geopolítico por proxies de mercado (VIX y su estructura
     temporal, crédito HYG/LQD, oro/SPY, petróleo, dólar, curva 10a-3m)

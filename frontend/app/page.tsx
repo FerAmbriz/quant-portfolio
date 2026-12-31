@@ -794,7 +794,7 @@ export default function Page() {
             ))}
           </div>
           <ChartNote>
-            HMM gaussiano de 3 estados (retorno SPY + cambio log del VIX), EM
+            HMM gaussiano de 3 estados (features: log-VIX y volatilidad realizada de 21 días), EM
             propio, reentrenado trimestralmente con ventana expandible sobre{" "}
             {int(timing.resumen.hmm.n_train)} observaciones; estados ordenados
             por volatilidad. Las etiquetas calma/transición/estrés son una

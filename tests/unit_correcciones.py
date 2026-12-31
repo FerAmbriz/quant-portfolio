@@ -141,6 +141,25 @@ def test_ic_sharpe_pareado():
     assert ci.loc["ruido", "ic95_lo"] < ci.loc["ruido", "sharpe_diff_vs_ew"] \
         < ci.loc["ruido", "ic95_hi"]
 
+
+
+def test_hrp_topes_sectoriales():
+    """HRP respeta tope sectorial y por activo (tarea 8)."""
+    from src.optimize import hrp
+    # 6 acciones de un sector casi sin riesgo + 6 ETFs volátiles:
+    # HRP crudo concentraría en el sector; el tope es 40%.
+    tickers = [f"S{i}" for i in range(6)] + list(CFG["etfs"][:6])
+    vols = np.array([0.02] * 6 + [0.30] * 6)
+    S = np.diag(vols ** 2)
+    mu = pd.Series(np.zeros(12), index=tickers)
+    cov = pd.DataFrame(S, index=tickers, columns=tickers)
+    cfg = dict(CFG, sectors={f"S{i}": "SectorX" for i in range(6)})
+    w = hrp(mu, cov, tickers, cfg)
+    assert abs(w.sum() - 1) < 1e-8 and (w >= 0).all()
+    assert w[:6].sum() <= CFG["constraints"]["sector_cap_stocks"] + 1e-6, w[:6].sum()
+    assert (w[:6] <= CFG["constraints"]["max_weight_stock"] + 1e-9).all()
+    assert (w[6:] <= CFG["constraints"]["max_weight_etf"] + 1e-9).all()
+
 if __name__ == "__main__":
     test_risk_parity_contribuciones_iguales()
     test_solve_falla_en_voz_alta()
@@ -148,4 +167,5 @@ if __name__ == "__main__":
     test_costos_deriva_y_nocional()
     test_bootstrap_recentrado()
     test_ic_sharpe_pareado()
-    print("UNIT OK (tareas 1-4, 6-7)")
+    test_hrp_topes_sectoriales()
+    print("UNIT OK (tareas 1-4, 6-8)")
