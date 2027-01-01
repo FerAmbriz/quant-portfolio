@@ -235,3 +235,17 @@ validation:
   fhs_ewma_lambda: 0.94
   fhs_block_days: 10
   ranking_ic_window: 756       # ventana causal del score en cada fin de mes
+  # --- Validación avanzada v3 Fase V (PBO/CPCV/purged/nested) ----------
+  # Diagnóstico de selección retrospectiva sobre las series OOS ya
+  # causales; NO cambia defaults. CPCV/purged miden estabilidad entre
+  # particiones (no sustituyen el walk-forward cronológico). Nested:
+  # selección de tau SOLO con años anteriores al fold externo.
+  avanzada:
+    pbo_bloques: 16            # CSCV: C(16,8)=12870 combinaciones IS/OOS
+    purged_splits: 5
+    purged_embargo_dias: 21
+    cpcv_grupos: 10
+    cpcv_grupos_test: 2        # C(10,2)=45 splits, 9 caminos
+    nested_taus: [0.0, 0.02, 0.05, 0.10]  # rejilla predeclared perfil_moderado
+    nested_min_inner_years: 3
+    nested_en_semanal: true    # +~7 min/corrida (4 taus x 2 universos)

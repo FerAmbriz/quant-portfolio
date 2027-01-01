@@ -48,7 +48,7 @@ añade entradas `live` idempotentes. El DSR lee N y V del registro y
 reporta el legacy N=35 al lado: combined 1/N 0.992→0.922, moderado
 0.953→0.757; etf_clean 1/N 0.925→0.582, moderado 0.903→0.526, SPY
 0.979→0.789 (corte 2026-12-31). **Ningún DSR llega a 0.95 con el conteo
-honesto.** PBO/CPCV queda para la Fase 2 v3 (no implementado aquí).
+honesto.**
 
 **Monte Carlo comparable**: los 4 métodos comparten mu y vol del
 portafolio (bootstrap escala desviaciones; FHS escala omega/sigma_next
@@ -56,6 +56,22 @@ para igualar su vol incondicional a la del modelo, preservando el
 arranque condicional). Cada fila trae `base_vol`, vol objetivo e IC95
 de Monte Carlo (binomial/estadístico de orden) para prob. de pérdida,
 p5 y mediana.
+
+## Fase V v3 — validación avanzada (2026-12-31)
+
+`src/validation.py`: purged CV con embargo, CPCV (45 splits/9 caminos,
+estabilidad entre particiones; no sustituye el walk-forward
+cronológico), PBO por CSCV (Bailey et al., S=16, 12,870 combinaciones)
+y nested walk-forward de τ (selección solo con años previos al fold
+externo). Diagnóstico experimental, sin cambio de defaults. Corte
+2026-12-31: **PBO combined 0.508, etf_clean 0.894** —en el universo
+limpio, elegir la mejor estrategia en media historia casi garantiza
+quedar bajo la mediana en la otra mitad—; nested eligió τ=10% en el
+100% de folds y superó al fijo τ=5% fuera de la selección, pero es el
+borde de la rejilla y **no se adopta** (ampliarla sería snooping).
+Registro: 315 entradas / **199 ensayos**; DSR sigue <0.95 en todo.
+Detalle en `reports/ablation_v2.md` (sección Fase V) y
+`validation_avanzada.json` por universo.
 
 ## Uso
 ```bash
@@ -104,7 +120,7 @@ Seleccionable en `config.yaml`; **defaults = v1 salvo evidencia OOS**
 | Motor | `slsqp` (utilidad+entropía) | cvxpy utilidad −γ_L2‖w‖²−γ_turn‖w−w_prev‖₁ (γ_turn=0.02 elegido por turnover), robusto SOCP κ=1, mean-CVaR 95%, NCO por clusters |
 | Régimen | apagado | HMM multivariado filtrado (log-VIX, vol21, crédito HYG/IEF, curva, absorción), Σ_t=Σ p_kΣ_k, vol targeting s=min(1,10%/σ_p) a SHY |
 | Rebalanceo | no-trade τ=5% | τ∈{0,2%,5%} ablacionado; operar solo si max\|w_deriv−w_obj\|>τ |
-| Validación | DSR con N/V del registro de experimentos (N=195 al 2026-12-31; legacy N=35 al lado), bootstrap estacionario, breakeven vs 1/N | PBO/CPCV pendiente (Fase 2 v3) |
+| Validación | DSR con N/V del registro de experimentos (N=195 al 2026-12-31; legacy N=35 al lado), bootstrap estacionario, breakeven vs 1/N | PBO/CPCV/purged/nested Fase V (diagnóstico) |
 | Riesgo | VaR hist/param + EVT POT-GPD + factores proxy | backtest causal Kupiec/Christoffersen |
 | Monte Carlo | normal/t/bootstrap/FHS GARCH (50k, mismo μ **y misma vol del modelo**, IC95 MC) | FHS EWMA opcional; `mc_align_vol_model=false` = vol histórica bootstrap/FHS (etiquetado) |
 | Ranking | score documentado + IC/ICIR causal | IC≈0: diagnóstico, no señal |

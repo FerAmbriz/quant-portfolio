@@ -230,21 +230,36 @@ Score documentado en `src/ranking.py`; categorías por reglas explícitas. No es
 ## I. Validación v2 (fase 5): DSR, costos, VaR, EVT, factores, IC
 Veredictos de ablación v2 completos en `reports/ablation_v2.md`: 1/N sigue ganando en Sharpe en ambos universos y ningún default de complejidad se adoptó sin evidencia OOS (BL/cvxpy/HMM quedan como opciones; cvxpy gamma_turnover=0.02 y NCO son candidatos).
 
-### Deflated Sharpe Ratio honesto (N=195 ensayos del registro de experimentos; legacy N=35 al lado)
+### Deflated Sharpe Ratio honesto (N=197 ensayos del registro de experimentos; legacy N=35 al lado)
 | estrategia          |   sharpe_anual |   sr0_anual |   dsr |   dsr_legacy |   sr0_legacy_anual |   psr_vs_0 |   skew |   kurtosis_exceso |   dsr_n35 |   dsr_n300 |
 |:--------------------|---------------:|------------:|------:|-------------:|-------------------:|-----------:|-------:|------------------:|----------:|-----------:|
-| min_varianza        |           0.54 |        0.54 |  0.51 |         0.84 |               0.24 |       0.96 |  -0.21 |              4.63 |      0.66 |       0.47 |
+| min_varianza        |           0.54 |        0.54 |  0.5  |         0.84 |               0.24 |       0.96 |  -0.21 |              4.63 |      0.66 |       0.47 |
 | max_sharpe          |           0.73 |        0.54 |  0.74 |         0.95 |               0.24 |       0.99 |  -0.36 |              8.11 |      0.85 |       0.71 |
 | risk_parity         |           0.81 |        0.54 |  0.81 |         0.97 |               0.24 |       1    |  -0.84 |             28.94 |      0.9  |       0.79 |
 | hrp                 |           0.83 |        0.54 |  0.82 |         0.97 |               0.24 |       1    |  -0.53 |             12.92 |      0.91 |       0.8  |
 | max_diversificacion |           0.81 |        0.54 |  0.81 |         0.97 |               0.24 |       1    |  -0.16 |              6.38 |      0.9  |       0.79 |
 | equal_weight        |           0.98 |        0.54 |  0.92 |         0.99 |               0.24 |       1    |  -0.47 |             18.24 |      0.96 |       0.91 |
-| perfil_conservador  |           0.67 |        0.54 |  0.67 |         0.92 |               0.24 |       0.99 |  -0.72 |             14.35 |      0.79 |       0.63 |
-| perfil_moderado     |           0.75 |        0.54 |  0.76 |         0.95 |               0.24 |       0.99 |  -0.62 |             16.14 |      0.86 |       0.73 |
-| perfil_agresivo     |           0.87 |        0.54 |  0.86 |         0.98 |               0.24 |       1    |  -0.48 |             17.33 |      0.93 |       0.83 |
-| SPY_buy_hold        |           0.71 |        0.54 |  0.71 |         0.94 |               0.24 |       0.99 |  -0.3  |             14.14 |      0.83 |       0.68 |
-| QQQ_buy_hold        |           0.77 |        0.54 |  0.78 |         0.96 |               0.24 |       0.99 |  -0.19 |              7.16 |      0.88 |       0.75 |
+| perfil_conservador  |           0.67 |        0.54 |  0.66 |         0.92 |               0.24 |       0.99 |  -0.72 |             14.35 |      0.79 |       0.63 |
+| perfil_moderado     |           0.75 |        0.54 |  0.75 |         0.95 |               0.24 |       0.99 |  -0.62 |             16.14 |      0.86 |       0.73 |
+| perfil_agresivo     |           0.87 |        0.54 |  0.85 |         0.98 |               0.24 |       1    |  -0.48 |             17.33 |      0.93 |       0.83 |
+| SPY_buy_hold        |           0.71 |        0.54 |  0.7  |         0.94 |               0.24 |       0.99 |  -0.3  |             14.14 |      0.83 |       0.67 |
+| QQQ_buy_hold        |           0.77 |        0.54 |  0.77 |         0.96 |               0.24 |       0.99 |  -0.19 |              7.16 |      0.88 |       0.75 |
 Corrección Fase 0 v3: el N=35 anterior era de memoria y omitía sleeves, ventana expanding, PR B CAPM y rejillas completas; V venía de otra población. Ahora N y V salen de `reports/experiment_registry.jsonl` (configuraciones distintas evaluadas OOS; cota inferior: la exploración pre-registro no está). `dsr_legacy` reproduce el número anterior para comparar antes/después. DSR = prob. de que el Sharpe verdadero supere el máximo esperado por azar tras N ensayos (SR0). <0.95 no es concluyente tras selección múltiple; no corrige sesgo de supervivencia. Con el conteo honesto ningún DSR llega a 0.95 en ningún universo: la evidencia ajustada por selección es más débil de lo publicado antes.
+
+### Validación avanzada v3 Fase V (experimental, diagnóstico): PBO/CPCV/purged/nested
+PBO/CSCV = 0.508 sobre 9 estrategias, 12870 combinaciones IS/OOS (S=16 bloques): probabilidad de que la mejor estrategia de una mitad quede bajo la mediana en la otra. Sharpe medio de la elegida 1.10 IS -> 0.80 OOS; pendiente de degradación -0.96. PBO alto = la selección entre estrategias no predice fuera de la mitad usada para elegir; es condicional al conjunto y la trayectoria realizados, no una probabilidad calibrada de fracaso futuro.
+CPCV: 45 splits, 9 caminos; purged CV: 5 folds con embargo. Miden estabilidad entre particiones; NO sustituyen el walk-forward cronológico causal.
+
+Nested walk-forward de tau (perfil moderado; selección solo con años anteriores al fold externo; oráculo = mejor ex-post por año, inalcanzable):
+|                             |   sharpe | cagr   | vol   | max_drawdown   |
+|:----------------------------|---------:|:-------|:------|:---------------|
+| nested_seleccion_tau        | 0.443674 | 7.7%   | 11.9% | -23.0%         |
+| fijo_tau_0                  | 0.415518 | 7.0%   | 10.6% | -19.2%         |
+| fijo_tau_0.02               | 0.416291 | 7.0%   | 10.6% | -19.2%         |
+| fijo_tau_0.05               | 0.405008 | 7.0%   | 11.0% | -19.7%         |
+| fijo_tau_0.1                | 0.443674 | 7.7%   | 11.9% | -23.0%         |
+| oraculo_expost_inalcanzable | 0.520644 | 8.4%   | 11.2% | -19.7%         |
+Frecuencia de selección inner: tau_0.1 100%. Si nested no supera al tau fijo adoptado, la selección adaptativa no aporta evidencia para cambiar el default.
 
 ### Turnover anualizado UNA VÍA ((1/2)Σ|Δw| mensual ×12) y costo breakeven vs 1/N (bps/nocional Σ|Δw|)
 |                     |   turnover_anual |   pct_sin_operar |   breakeven_bps_vs_ew |   sharpe_bruto |

@@ -153,6 +153,23 @@ export interface BloqueUniverso {
     }>;
     ranking_ic?: Record<string, Num | string>;
     pesos_oos_resumen?: Record<string, Record<string, Num>>;
+    validacion_avanzada?: {
+      estado?: string; nota?: string;
+      pbo_cscv?: { pbo?: Num; n_combinaciones?: Num; n_estrategias?: Num;
+        sharpe_is_elegida_media?: Num; sharpe_oos_elegida_media?: Num;
+        degradacion_pendiente_oos_sobre_is?: Num;
+        frecuencia_seleccion_is?: Record<string, Num> };
+      purged_cv?: { n_splits?: Num };
+      cpcv?: { n_splits?: Num; n_caminos?: Num };
+      nested_tau_perfil_moderado?: {
+        nested?: Record<string, Num>;
+        oraculo_expost_inalcanzable?: Record<string, Num>;
+        fijas?: Record<string, Record<string, Num>>;
+        frecuencia_seleccion?: Record<string, Num>;
+        folds?: { ano_externo: number; elegida_inner: string;
+          sharpe_externo_elegida: Num }[];
+      };
+    } | null;
     no_trade_tau?: Num;
     [k: string]: unknown;
   } | null;

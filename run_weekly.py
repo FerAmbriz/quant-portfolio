@@ -55,6 +55,84 @@ plt.rcParams.update({"figure.figsize": (10, 5), "axes.grid": True, "grid.alpha":
 def pct(x, d=1):
     return "—" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x*100:.{d}f}%"
 
+def validacion_avanzada(cfg, mode, diarios, returns_all, tickers, rf_series,
+                        as_of):
+    """Fase V v3: PBO/CSCV + purged/CPCV + nested tau. Diagnóstico de
+    selección retrospectiva; no cambia defaults. Devuelve (dict,
+    entradas_registro_nuevas): las configs nested/tau=0.10 evaluadas
+    OOS cuentan como ensayos en el registro (DSR honesto)."""
+    from src.registry import git_sha, make_entry
+    from src.validation import (cpcv_n_paths, cpcv_splits, cscv_pbo,
+                                cv_stability, nested_walk_forward,
+                                purged_kfold_splits)
+    acfg = (cfg.get("validation", {}) or {}).get("avanzada", {}) or {}
+    estrategias = {k: v for k, v in diarios.items()
+                   if not k.endswith("_buy_hold")}
+    df = pd.DataFrame(estrategias).dropna()
+    rf = rf_series if isinstance(rf_series, pd.Series) else None
+    embargo = int(acfg.get("purged_embargo_dias", 21))
+    out = {
+        "estado": "experimental_diagnostico",
+        "nota": "PBO/CPCV/purged miden seleccion retrospectiva y "
+                "estabilidad entre particiones sobre series OOS ya "
+                "causales; CPCV NO sustituye el walk-forward "
+                "cronologico. Nested selecciona tau solo con anos "
+                "anteriores al fold externo.",
+        "pbo_cscv": cscv_pbo(df, n_blocks=int(acfg.get("pbo_bloques", 16)),
+                             rf_diario=rf),
+        "purged_cv": cv_stability(
+            df, purged_kfold_splits(len(df),
+                                    int(acfg.get("purged_splits", 5)),
+                                    embargo=embargo), rf_diario=rf),
+        "cpcv": {**cv_stability(
+            df, cpcv_splits(len(df), int(acfg.get("cpcv_grupos", 10)),
+                            int(acfg.get("cpcv_grupos_test", 2)),
+                            embargo=embargo), rf_diario=rf),
+            "n_caminos": cpcv_n_paths(int(acfg.get("cpcv_grupos", 10)),
+                                      int(acfg.get("cpcv_grupos_test", 2)))},
+    }
+    entradas = []
+    if acfg.get("nested_en_semanal", True):
+        taus = [float(t) for t in acfg.get("nested_taus",
+                                           [0.0, 0.02, 0.05, 0.10])]
+        series = {}
+        for tau in taus:
+            bt_tau = walk_forward(returns_all, tickers, cfg, rf_series,
+                                  "rolling", strategies=["perfil_moderado"],
+                                  no_trade_tau=tau)
+            series[f"tau_{tau:g}"] = bt_tau["daily"]["perfil_moderado"]
+        nested = nested_walk_forward(
+            series, rf_diario=rf,
+            min_inner_years=int(acfg.get("nested_min_inner_years", 3)))
+        out["nested_tau_perfil_moderado"] = nested
+        for tau in taus:
+            entradas.append(make_entry(
+                fecha=as_of, fuente="live", origen="validacion_avanzada",
+                etapa="nested_tau", estrategia="perfil_moderado",
+                universo=mode, ventana="rolling",
+                descriptor={"universo": mode, "ventana": "rolling",
+                            "estrategia": "perfil_moderado",
+                            "variante": "mu=anchor8,cov=ledoit_wolf,topes",
+                            "no_trade_tau": tau},
+                metricas={"sharpe": nested["fijas"][f"tau_{tau:g}"]["sharpe"]},
+                hiperparams={"no_trade_tau": tau}, semilla=cfg["seed"],
+                nota="rejilla nested Fase V; Sharpe en ventana externa "
+                     "nested (no comparable 1:1 con OOS completo)",
+                sha=git_sha()))
+        entradas.append(make_entry(
+            fecha=as_of, fuente="live", origen="validacion_avanzada",
+            etapa="nested_tau", estrategia="perfil_moderado_nested_tau",
+            universo=mode, ventana="rolling",
+            descriptor={"universo": mode, "ventana": "rolling",
+                        "estrategia": "perfil_moderado_nested_tau",
+                        "variante": "seleccion_tau_inner_expanding",
+                        "rejilla_tau": taus},
+            metricas={"sharpe": nested["nested"]["sharpe"]},
+            hiperparams={"rejilla_tau": taus}, semilla=cfg["seed"],
+            nota="procedimiento de seleccion nested evaluado OOS: "
+                 "cuenta como ensayo", sha=git_sha()))
+    return out, entradas
+
 
 def run_one(cfg, mode, skip_backtest=False, out_root=None,
             max_age_hours=20.0):
@@ -284,8 +362,12 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
     # --- Validacion fase 5 sobre el sleeve principal (rolling) ---
     if bt_principal is not None:
         diarios = {**bt_principal["daily"], **bench_principal}
-        dsr = dsr_table(diarios, rf_series, cfg)
-        dsr.to_csv(out / "dsr.csv")
+        # Fase V: validacion avanzada ANTES del DSR para que los
+        # ensayos nuevos (nested/tau) entren en el conteo honesto.
+        avanzada, entradas_avanzada = validacion_avanzada(
+            cfg, mode, diarios, returns_all, tickers, rf_series, as_of)
+        json.dump(avanzada, open(out / "validation_avanzada.json", "w"),
+                  indent=1, default=float)
         stat_ci = sharpe_diff_ci_stationary(diarios, rf_series, cfg)
         fallos_bt = bt_principal.get("fallos") or {}
         be = {sname: ({"breakeven_bps_vs_ew": float("nan"),
@@ -325,7 +407,6 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
         from src.registry import (append_entries, dsr_inputs, git_sha,
                                   load_registry, make_entry,
                                   registry_summary, resolve_path)
-        reg_inputs = dsr_inputs(cfg)
         tau_cfg = float((cfg.get("validation", {}) or {}).get(
             "no_trade_tau", 0.0) or 0.0)
         entradas_live = []
@@ -353,7 +434,11 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
                 nota=(fallos_bt[sname]["motivo"] if sname in fallos_bt
                       else "corrida semanal; turnover una vía"),
                 sha=git_sha()))
-        reg_append = append_entries(entradas_live, resolve_path(cfg))
+        reg_append = append_entries(entradas_live + entradas_avanzada,
+                                    resolve_path(cfg))
+        dsr = dsr_table(diarios, rf_series, cfg)
+        dsr.to_csv(out / "dsr.csv")
+        reg_inputs = dsr_inputs(cfg)
         validacion.update({
             "dsr_trials": (reg_inputs["n_trials"] if reg_inputs else
                            cfg.get("validation", {}).get("dsr_trials")),
@@ -377,6 +462,7 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
                 cfg),
             "pesos_oos_resumen": pesos_resumen,
             "no_trade_tau": bt_principal.get("no_trade_tau", 0.0),
+            "validacion_avanzada": avanzada,
         })
     json.dump(validacion, open(out / "validation.json", "w"), indent=1,
               default=float)

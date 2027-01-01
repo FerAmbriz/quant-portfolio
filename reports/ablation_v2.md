@@ -629,3 +629,53 @@ Lectura honesta fase 5:
 - Defaults finales v2: mu anchor8, Sigma Ledoit-Wolf, motor SLSQP,
   régimen/vol-target apagados, HRP exento de min_weight, no-trade
   tau=5% adoptado. Candidatos no demostrados: cvxpy gamma=0.02, NCO.
+
+## v3 Fase V — validación avanzada: PBO/CPCV/purged/nested (2026-12-31)
+
+Implementación en `src/validation.py` (tests sintéticos con respuesta
+conocida en `tests/unit_validacion.py`, corridos por `tests/smoke.py`:
+purged sin solape+embargo, CPCV 45 splits/9 caminos exactos, PBO medio
+de ruido puro ≈0.58 en 40 semillas —esperado 5/9≈0.56 con N=9 por
+discretitud del rango—, dominante ≈0, ganador rotativo ≈1, nested
+causal verificado por mutación futura). Parámetros en
+`config.yaml:validation.avanzada`. Diagnóstico experimental: **no
+cambia ningún default**. CPCV/purged miden estabilidad entre
+particiones; no sustituyen el walk-forward cronológico causal.
+
+Resultados corte 2026-12-31 (series OOS causales, Sharpe en exceso
+sobre ^IRX; PBO/CSCV S=16 bloques, 12,870 combinaciones, 9 estrategias):
+
+| Universo | PBO | Sharpe elegida IS→OOS | Pend. degradación | Nested τ Sharpe | Fijo τ=5% | Oráculo ex-post |
+|---|---:|---:|---:|---:|---:|---:|
+| combined | 0.508 | 1.097→0.798 | −0.96 | 0.444 | 0.405 | 0.521 |
+| etf_clean | 0.894 | 0.715→0.471 | −1.01 | 0.609 | 0.509 | 0.668 |
+
+Lectura honesta:
+- **etf_clean PBO=0.894**: elegir la mejor estrategia en una mitad de
+  la historia casi garantiza quedar bajo la mediana en la otra. La
+  selección retrospectiva entre optimizadores en el universo limpio
+  no predice; coherente con IC95 que incluyen 0 y DSR <0.95.
+- combined PBO=0.508 ≈ moneda al aire (referencia ruido N=9: ~0.56),
+  con 1/N elegido en 55% de combinaciones IS. Ni ahí la selección
+  aporta evidencia fuerte; el sesgo de supervivencia de combined
+  además infla la persistencia aparente.
+- CPCV (45 splits/9 caminos): liderazgo repartido —combined 1/N lidera
+  36% de splits; etf_clean max-Sharpe/agresivo 20% c/u, 1/N 16%— sin
+  ganador estable entre particiones.
+- Nested τ (rejilla {0,2,5,10}%, selección solo con años previos al
+  fold externo): eligió τ=10% en el 100% de folds en ambos universos
+  y superó al fijo τ=5% en la ventana externa (combined 2020→2026
+  Sharpe 0.444 vs 0.405; etf_clean 2017→2026 0.609 vs 0.509). **No se
+  adopta τ=10%**: es el borde de la rejilla, ampliarla ahora sería
+  data snooping sobre el mismo OOS; queda como candidato a evaluar
+  con datos futuros o criterio predeclared nuevo. El oráculo ex-post
+  (0.521/0.668) es inalcanzable y solo acota el costo de selección.
+- Registro: 315 entradas, **199 ensayos distintos** (+4: nested y
+  τ=10% por universo; τ=0/2/5% ya contaban). DSR con N=199:
+  combined 1/N 0.921, moderado 0.754; etf_clean 1/N 0.580, moderado
+  0.525, SPY 0.788. Ninguno ≥0.95, como en Fase 0.
+- Limitaciones: PBO condicional al conjunto de 9 estrategias y a la
+  trayectoria realizada (una estrategia afortunada persistente lo
+  baja; ver test de ruido); nested sobre una sola trayectoria y un
+  solo hiperparámetro; CPCV no es OOS causal. Runtime semanal
+  +~7 min por la rejilla nested (config `nested_en_semanal`).

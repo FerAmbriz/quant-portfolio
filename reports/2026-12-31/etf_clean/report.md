@@ -159,7 +159,7 @@ Score documentado en `src/ranking.py`; categorías por reglas explícitas. No es
 ## I. Validación v2 (fase 5): DSR, costos, VaR, EVT, factores, IC
 Veredictos de ablación v2 completos en `reports/ablation_v2.md`: 1/N sigue ganando en Sharpe en ambos universos y ningún default de complejidad se adoptó sin evidencia OOS (BL/cvxpy/HMM quedan como opciones; cvxpy gamma_turnover=0.02 y NCO son candidatos).
 
-### Deflated Sharpe Ratio honesto (N=195 ensayos del registro de experimentos; legacy N=35 al lado)
+### Deflated Sharpe Ratio honesto (N=199 ensayos del registro de experimentos; legacy N=35 al lado)
 | estrategia          |   sharpe_anual |   sr0_anual |   dsr |   dsr_legacy |   sr0_legacy_anual |   psr_vs_0 |   skew |   kurtosis_exceso |   dsr_n35 |   dsr_n300 |
 |:--------------------|---------------:|------------:|------:|-------------:|-------------------:|-----------:|-------:|------------------:|----------:|-----------:|
 | min_varianza        |           0.42 |        0.54 |  0.32 |         0.78 |                0.2 |       0.94 |  -0.3  |              5.96 |      0.5  |       0.29 |
@@ -169,10 +169,25 @@ Veredictos de ablación v2 completos en `reports/ablation_v2.md`: 1/N sigue gana
 | max_diversificacion |           0.52 |        0.54 |  0.48 |         0.88 |                0.2 |       0.97 |  -0.36 |              5.47 |      0.65 |       0.44 |
 | equal_weight        |           0.6  |        0.54 |  0.58 |         0.92 |                0.2 |       0.99 |  -0.73 |             12.01 |      0.74 |       0.54 |
 | perfil_conservador  |           0.52 |        0.54 |  0.48 |         0.88 |                0.2 |       0.97 |  -0.97 |             13.99 |      0.65 |       0.44 |
-| perfil_moderado     |           0.56 |        0.54 |  0.53 |         0.9  |                0.2 |       0.98 |  -0.76 |             10.65 |      0.7  |       0.49 |
+| perfil_moderado     |           0.56 |        0.54 |  0.52 |         0.9  |                0.2 |       0.98 |  -0.76 |             10.65 |      0.7  |       0.49 |
 | perfil_agresivo     |           0.59 |        0.54 |  0.57 |         0.92 |                0.2 |       0.98 |  -0.65 |             10.39 |      0.73 |       0.53 |
 | SPY_buy_hold        |           0.76 |        0.54 |  0.79 |         0.98 |                0.2 |       1    |  -0.31 |             14.2  |      0.89 |       0.76 |
 Corrección Fase 0 v3: el N=35 anterior era de memoria y omitía sleeves, ventana expanding, PR B CAPM y rejillas completas; V venía de otra población. Ahora N y V salen de `reports/experiment_registry.jsonl` (configuraciones distintas evaluadas OOS; cota inferior: la exploración pre-registro no está). `dsr_legacy` reproduce el número anterior para comparar antes/después. DSR = prob. de que el Sharpe verdadero supere el máximo esperado por azar tras N ensayos (SR0). <0.95 no es concluyente tras selección múltiple; no corrige sesgo de supervivencia. Con el conteo honesto ningún DSR llega a 0.95 en ningún universo: la evidencia ajustada por selección es más débil de lo publicado antes.
+
+### Validación avanzada v3 Fase V (experimental, diagnóstico): PBO/CPCV/purged/nested
+PBO/CSCV = 0.894 sobre 9 estrategias, 12870 combinaciones IS/OOS (S=16 bloques): probabilidad de que la mejor estrategia de una mitad quede bajo la mediana en la otra. Sharpe medio de la elegida 0.72 IS -> 0.47 OOS; pendiente de degradación -1.01. PBO alto = la selección entre estrategias no predice fuera de la mitad usada para elegir; es condicional al conjunto y la trayectoria realizados, no una probabilidad calibrada de fracaso futuro.
+CPCV: 45 splits, 9 caminos; purged CV: 5 folds con embargo. Miden estabilidad entre particiones; NO sustituyen el walk-forward cronológico causal.
+
+Nested walk-forward de tau (perfil moderado; selección solo con años anteriores al fold externo; oráculo = mejor ex-post por año, inalcanzable):
+|                             |   sharpe | cagr   | vol   | max_drawdown   |
+|:----------------------------|---------:|:-------|:------|:---------------|
+| nested_seleccion_tau        | 0.608504 | 8.0%   | 9.2%  | -17.7%         |
+| fijo_tau_0                  | 0.498207 | 6.6%   | 8.6%  | -17.9%         |
+| fijo_tau_0.02               | 0.50647  | 6.7%   | 8.6%  | -17.9%         |
+| fijo_tau_0.05               | 0.509178 | 6.8%   | 8.7%  | -16.8%         |
+| fijo_tau_0.1                | 0.608504 | 8.0%   | 9.2%  | -17.7%         |
+| oraculo_expost_inalcanzable | 0.667528 | 8.5%   | 9.1%  | -17.7%         |
+Frecuencia de selección inner: tau_0.1 100%. Si nested no supera al tau fijo adoptado, la selección adaptativa no aporta evidencia para cambiar el default.
 
 ### Turnover anualizado UNA VÍA ((1/2)Σ|Δw| mensual ×12) y costo breakeven vs 1/N (bps/nocional Σ|Δw|)
 |                     |   turnover_anual |   pct_sin_operar |   breakeven_bps_vs_ew |   sharpe_bruto |
