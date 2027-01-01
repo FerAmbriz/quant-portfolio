@@ -11,6 +11,7 @@ import pandas as pd
 from .covariance import estimate_cov, estimate_mu
 from .optimize import OPTIMIZERS, utility
 from .optimize_cvxpy import mean_cvar_cvxpy, nco_cvxpy, robust_cvxpy, utility_cvxpy
+from .regime import probs_at, regime_covariance, vol_target_weights
 from .stats_eda import _excess_returns, perf_metrics
 
 TD = 252
@@ -26,16 +27,41 @@ def _rf_at(rf, date: pd.Timestamp, fallback: float) -> float:
 
 
 def _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train, w_drift,
-                      params):
+                      params, cov_regime=None):
     """Despacha una estrategia. w_drift = pesos derivados conocidos antes
     del rebalanceo (causal): entra como w_prev en penalizaciones cvxpy.
     Estrategias fase 3: perfil_<p>_cvxpy, robusto_<p>, mean_cvar, nco.
     Si optimizer.engine=cvxpy, perfil_<p> usa el motor cvxpy."""
     lam_mod = cfg["profiles"]["moderado"]
+    # fase 4: variantes de régimen/vol-target sobre perfil_moderado, y
+    # aplicación a perfil_moderado si los defaults de config se habilitan
+    rcfg = cfg.get("regime", {}) or {}
+    use_regime = s in ("perfil_moderado_regime",
+                       "perfil_moderado_regime_voltarget") or (
+        s == "perfil_moderado" and rcfg.get("enabled"))
+    use_vt = s in ("perfil_moderado_voltarget",
+                   "perfil_moderado_regime_voltarget") or (
+        s == "perfil_moderado" and rcfg.get("vol_target_enabled"))
+    if s.startswith("perfil_moderado_") and (use_regime or use_vt):
+        cov_use = cov_regime if (use_regime and cov_regime is not None) else cov
+        w = utility(mu, cov_use, tickers, cfg, lam_mod)
+        if use_vt:
+            w, _s = vol_target_weights(
+                w, cov_use, tickers, cfg,
+                safe=rcfg.get("safe_asset", "SHY"))
+        return w
     if s.startswith("perfil_") and s.endswith("_cvxpy"):
         lam = cfg["profiles"][s.removeprefix("perfil_").removesuffix("_cvxpy")]
         return utility_cvxpy(mu, cov, tickers, cfg, lam, w_prev=w_drift,
                              **params)
+    if s == "perfil_moderado" and (use_regime or use_vt):
+        cov_use = cov_regime if (use_regime and cov_regime is not None) else cov
+        w = utility(mu, cov_use, tickers, cfg, lam_mod)
+        if use_vt:
+            w, _s = vol_target_weights(
+                w, cov_use, tickers, cfg,
+                safe=rcfg.get("safe_asset", "SHY"))
+        return w
     if s.startswith("perfil_"):
         lam = cfg["profiles"][s.removeprefix("perfil_")]
         if (cfg.get("optimizer", {}) or {}).get("engine") == "cvxpy":
@@ -92,6 +118,12 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         rf_t = _rf_at(rf, date, cfg.get("risk_free_fallback", 0.04))
         cov = estimate_cov(train, cfg, method=cov_method)
         mu = estimate_mu(train, cfg, rf_t, cov=cov, method=mu_method)
+        cov_regime = None
+        if regime is not None:
+            p_now = probs_at(regime, date)
+            if p_now is not None:
+                cov_regime = regime_covariance(train[tickers], regime,
+                                               p_now, cov, cfg)
         nxt = rebalance_dates[i + 1] if i + 1 < len(rebalance_dates) else rets.index[-1]
         seg = rets.loc[date:nxt]
         if i + 1 < len(rebalance_dates):
@@ -101,7 +133,7 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
             w_drift = h / h.sum() if h.sum() > 0 else np.zeros(len(tickers))
             params = (strategy_params or {}).get(s, {})
             w = _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train,
-                                  w_drift, params)
+                                  w_drift, params, cov_regime=cov_regime)
             traded = float(np.abs(w - w_drift).sum())   # nocional operado
             turnover[s].append(traded / 2)              # rotación (una vía)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))

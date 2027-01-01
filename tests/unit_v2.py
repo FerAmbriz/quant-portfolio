@@ -339,6 +339,110 @@ def test_cvxpy_entropia_opcional():
     assert ent(w1) >= ent(w0) - 1e-9
 
 
+# --- Fase 4: régimen HMM, absorción, Sigma_k, vol targeting ---------------
+
+def _panel_regimen_sintetico(n=1500, seed=21):
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2018-01-01", periods=n)
+    vol = np.where((np.arange(n) // 250) % 2 == 0, 0.008, 0.025)
+    spy = 100 * np.exp(np.cumsum(rng.normal(0.0004, 1, n) * vol))
+    prices = pd.DataFrame({
+        "SPY": spy,
+        "HYG": 80 * np.exp(np.cumsum(rng.normal(0.0002, 0.004, n))),
+        "IEF": 100 * np.exp(np.cumsum(rng.normal(0.0001, 0.003, n))),
+        "SHY": 85 * np.exp(np.cumsum(rng.normal(0.0001, 0.001, n))),
+        "TLT": 120 * np.exp(np.cumsum(rng.normal(0.0, 0.008, n))),
+        "GLD": 150 * np.exp(np.cumsum(rng.normal(0.0003, 0.009, n))),
+    }, index=idx)
+    ctx = pd.DataFrame({
+        "^VIX": 15 + 800 * vol + rng.normal(0, 1, n),
+        "^TNX": 4.0 + rng.normal(0, 0.1, n).cumsum() * 0.1,
+        "^IRX": 3.0 + rng.normal(0, 0.05, n).cumsum() * 0.1,
+    }, index=idx)
+    return prices, ctx
+
+
+def test_absorcion_sin_lookahead_y_rango():
+    from src.regime import absorption_ratio_at
+    prices, _ctx = _panel_regimen_sintetico()
+    rets = prices.pct_change().dropna()
+    fechas = rets.resample("ME").last().index[12:24]
+    full = absorption_ratio_at(rets, fechas, window=252, k_frac=0.34)
+    trunc = absorption_ratio_at(rets.loc[:fechas[5]], fechas[:6],
+                                window=252, k_frac=0.34)
+    assert full.between(0, 1).all()
+    assert np.allclose(full.iloc[:6], trunc), "absorción usa futuro"
+
+
+def test_features_regimen_y_fallback():
+    from src.regime import regime_features
+    prices, ctx = _panel_regimen_sintetico()
+    feats, dropped = regime_features(prices, ctx, CFG)
+    for col in ("logvix", "vol21", "credito_hyg_ief_mom63",
+                "pendiente_tnx_irx", "absorcion"):
+        assert col in feats.columns, (col, dropped)
+    assert np.isfinite(feats.values).all()
+    # fallback: sin HYG/IEF ni TNX/IRX se omiten y se documenta
+    feats2, dropped2 = regime_features(
+        prices.drop(columns=["HYG", "IEF"]), ctx[["^VIX"]], CFG)
+    assert "credito_hyg_ief_mom63" not in feats2.columns
+    assert any("credito" in d for d in dropped2)
+    assert any("pendiente" in d for d in dropped2)
+
+
+def test_probs_filtradas_truncamiento():
+    """p filtrada en t0 idéntica corriendo hasta t1>t0 (sin suavizado)."""
+    from src.regime import filtered_regime_probs, regime_features
+    prices, ctx = _panel_regimen_sintetico(n=2000)
+    feats, _ = regime_features(prices, ctx, CFG)
+    probs_full, _ = filtered_regime_probs(feats, CFG)
+    corte = probs_full.index[len(probs_full) // 2]
+    probs_trunc, _ = filtered_regime_probs(feats.loc[:corte], CFG)
+    comun = probs_trunc.index
+    assert len(comun) > 12
+    assert np.allclose(probs_full.loc[comun].values, probs_trunc.values,
+                       atol=1e-10), "probs filtradas cambian con el futuro"
+    assert np.allclose(probs_full.sum(axis=1), 1, atol=1e-8)
+
+
+def test_regime_covariance_psd_y_mezcla():
+    from src.covariance import estimate_cov
+    from src.regime import regime_covariance
+    tickers = ["SPY", "TLT", "GLD", "SHY"]
+    rets = _retornos_sinteticos(tickers, n=756, seed=22)
+    base = estimate_cov(rets, CFG)
+    probs = pd.DataFrame(
+        {"p_calma": [0.8, 0.1], "p_transicion": [0.15, 0.2],
+         "p_estres": [0.05, 0.7]},
+        index=[rets.index[100], rets.index[500]])
+    for p_now in (np.array([1.0, 0, 0]), np.array([0, 0, 1.0]),
+                  np.array([0.33, 0.33, 0.34])):
+        S = regime_covariance(rets, probs, p_now, base, CFG)
+        assert np.linalg.eigvalsh(S.values).min() >= -1e-10
+        assert np.allclose(S.values, S.values.T)
+    # con shrink=1 la Sigma de régimen es exactamente la base
+    cfg2 = {**CFG, "regime": {**CFG["regime"], "sigma_shrink": 1.0}}
+    S = regime_covariance(rets, probs, np.array([0.0, 0, 1.0]), base, cfg2)
+    assert np.allclose(S.values, base.values)
+
+
+def test_vol_targeting():
+    from src.regime import vol_target_weights
+    tickers = ["SPY", "SHY", "TLT"]
+    cov = pd.DataFrame(np.diag([0.04, 0.0004, 0.01]),
+                       index=tickers, columns=tickers)
+    w = np.array([0.8, 0.1, 0.1])  # sigma_p ~16% > target 10%
+    out, s = vol_target_weights(w, cov, tickers, CFG)
+    sigma = np.sqrt(w @ cov.values @ w)
+    assert abs(s - 0.10 / sigma) < 1e-12 and s < 1
+    assert abs(out.sum() - 1) < 1e-12
+    assert abs(out[1] - (s * 0.1 + 1 - s)) < 1e-12  # resto a SHY
+    # si sigma_p <= target no se toca
+    w2 = np.array([0.2, 0.7, 0.1])
+    out2, s2 = vol_target_weights(w2, cov, tickers, CFG)
+    assert s2 == 1.0 and np.allclose(out2, w2)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(dict(globals()).items()):
         if name.startswith("test_"):

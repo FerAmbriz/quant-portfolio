@@ -4,9 +4,11 @@ Score 0-100 (mayor = mejor momento de entrada a 3-6 meses según el modelo)
 que combina, SIN look-ahead (señales en t usan solo datos <= t):
   - tendencia/momentum (SPY vs MA200, momentum 12-1)
   - extensión contrarian (drawdown desde máximo, RSI, distancia a MA50)
-  - régimen HMM gaussiano de 3 estados (features: log-VIX y volatilidad
-    realizada de 21 días del SPY),
-    EM propio, probabilidades FILTRADAS (forward), nunca suavizadas
+  - régimen HMM gaussiano de 3 estados multivariado v2 fase 4
+    (log-VIX, vol21 SPY, crédito HYG/IEF, pendiente TNX-IRX, absorción
+    Kritzman; ver src/regime.py), EM propio, probabilidades FILTRADAS
+    (forward), nunca suavizadas; régimen y contexto se reportan por
+    separado y el score 0-100 queda como legado de compatibilidad
   - estrés macro/geopolítico por proxies de mercado (VIX y su estructura
     temporal, crédito HYG/LQD, oro/SPY, petróleo, dólar, curva 10a-3m)
   - estacionalidad mensual con encogimiento (prior débil, peso pequeño)
@@ -185,59 +187,58 @@ def seasonality_score_at(spy_monthly_ret: pd.Series, t: pd.Timestamp, shrink_k=2
 
 # ------------------------------------------------------------- score mensual
 def compute_score_history(prices, ctx, cfg, start="2013-01-01"):
-    """Score mensual walk-forward: HMM reentrenado (expanding) cada mes,
-    probabilidades filtradas; resto de señales con datos <= fin de mes."""
+    """Score mensual walk-forward v2 fase 4.
+
+    Régimen: HMM multivariado (log-VIX, vol21, crédito HYG/IEF,
+    pendiente TNX-IRX, absorción Kritzman; fallbacks documentados en
+    src/regime.py), probabilidades FILTRADAS, refit trimestral expanding.
+    Salidas SEPARADAS: `regimen` (p filtradas + puntos) vs indicadores de
+    `contexto` (tendencia/contrarian, y estrés/estacionalidad en sus
+    columnas); el `score` legado 0-100 se conserva por compatibilidad
+    (score_legado) pero ya no es la única lectura: promediar régimen con
+    contexto destruye información (calma+sobreextendido != estrés+barato).
+    """
+    from .regime import filtered_regime_probs, regime_features
     tcfg = cfg["timing"]
     w = tcfg["weights"]
     spy = prices["SPY"].dropna()
-    ret = spy.pct_change()
-    vix = ctx["^VIX"].reindex(spy.index).ffill()
-    # features de RÉGIMEN = volatilidad (log VIX + vol realizada 21d);
-    # con retorno crudo los estados se parten por signo, no por régimen
-    feats = pd.DataFrame({"logvix": np.log(vix),
-                          "vol21": ret.rolling(21).std() * np.sqrt(252)}).dropna()
+    ctx_ff = ctx.reindex(spy.index).ffill()
+    feats, dropped = regime_features(prices, ctx_ff, cfg)
+    probs_df, info = filtered_regime_probs(feats, cfg, start=start)
     trend = trend_score(spy); contra = contrarian_score(spy)
-    stress, stress_sub = stress_score(ctx.reindex(spy.index).ffill(), prices)
+    stress, stress_sub = stress_score(ctx_ff, prices)
     spy_mret = spy.resample("ME").last().pct_change().dropna()
-    month_ends = spy.resample("ME").last().index
-    month_ends = [d for d in month_ends if d >= pd.Timestamp(start)]
-    regime_pts = tcfg["regime_points"]  # [calma, transicion, estres]
-    rows, last_hmm_info, hmm, hmm_fit_idx, fit_mu, fit_sd = [], None, None, -99, None, None
-    for i, t in enumerate(month_ends):
-        t_day = spy.index[spy.index <= t][-1]
-        train = feats.loc[:t_day]
-        if hmm is None or i - hmm_fit_idx >= 3:  # refit trimestral, expanding
-            fit_mu, fit_sd = train.mean(), train.std()
-            X_fit = ((train - fit_mu) / fit_sd).values
-            hmm = GaussianHMM(k=tcfg["hmm_states"], seed=cfg["seed"]).fit(X_fit, init=hmm)
-            hmm_fit_idx = i
-        mu_f, sd_f = fit_mu, fit_sd  # misma estandarización del ajuste
-        X = ((train - mu_f) / sd_f).values
-        order = np.argsort(hmm.mu[:, 1])  # por vol realizada: calma->estrés
-        probs_all = hmm.filtered_probs(X)[:, order]
-        probs = probs_all[-1]             # filtrada en t
-        # μ/vol del retorno SPY por estado (ponderado por prob. filtrada)
-        r_train = ret.reindex(train.index).fillna(0).values
-        mu_ret = np.array([np.average(r_train, weights=probs_all[:, k]) * 252
-                           for k in range(len(order))])
-        vol_ann = np.array([math.sqrt(np.average(
-            (r_train - mu_ret[k] / 252) ** 2, weights=probs_all[:, k])) * math.sqrt(252)
-            for k in range(len(order))])
+    regime_pts = tcfg["regime_points"]
+    rows = []
+    for t_day, prow in probs_df.iterrows():
+        probs = prow[["p_calma", "p_transicion", "p_estres"]].values
         comp = dict(
             tendencia=float(trend.loc[t_day]),
             contrarian=float(contra.loc[t_day]),
             regimen=float(np.dot(probs, regime_pts[:len(probs)])),
             estres=float(stress.loc[t_day]),
-            estacionalidad=seasonality_score_at(spy_mret, t_day, tcfg["seasonality_shrink_k"]),
+            estacionalidad=seasonality_score_at(
+                spy_mret, t_day, tcfg["seasonality_shrink_k"]),
         )
         score = sum(w[k] * comp[k] for k in w)
-        rows.append(dict(fecha=t_day, score=score, **comp,
-                         p_calma=probs[0], p_transicion=probs[1] if len(probs) > 1 else 0.0,
-                         p_estres=probs[-1], spy=float(spy.loc[t_day])))
-        last_hmm_info = dict(mu_ann=mu_ret, vol_ann=vol_ann,
-                             A=hmm.A[np.ix_(order, order)], probs=probs,
-                             n_train=len(train))
+        rows.append(dict(fecha=t_day, score=score, score_legado=score,
+                         contexto=(comp["tendencia"] + comp["contrarian"]) / 2,
+                         **comp, p_calma=probs[0], p_transicion=probs[1],
+                         p_estres=probs[2], spy=float(spy.loc[t_day])))
     hist = pd.DataFrame(rows).set_index("fecha")
+    # mu/vol SPY por estado: ponderado por p filtradas mensuales sobre
+    # retornos mensuales (descriptivo, causal: solo meses <= último)
+    mret = spy_mret.reindex(probs_df.index, method="ffill").dropna()
+    P = probs_df.loc[mret.index].values
+    mu_ann = np.array([np.average(mret.values, weights=P[:, k]) * 12
+                       for k in range(P.shape[1])])
+    vol_ann = np.array([math.sqrt(np.average(
+        (mret.values - mu_ann[k] / 12) ** 2, weights=P[:, k])) * math.sqrt(12)
+        for k in range(P.shape[1])])
+    last_hmm_info = dict(mu_ann=mu_ann, vol_ann=vol_ann, A=info.get("A"),
+                         probs=info.get("probs"), n_train=info.get("n_train"),
+                         features=info.get("features"),
+                         features_omitidas=dropped)
     return hist, last_hmm_info, stress_sub
 
 def current_asset_scores(prices, market_comp: dict, cfg) -> pd.DataFrame:

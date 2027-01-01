@@ -274,8 +274,80 @@ Lectura honesta fase 3:
   universo (1/N etf_clean 0.623, combined 0.960 con sesgo de
   supervivencia); los motores compran menor vol/DD/turnover.
 
+## Fase 4 — HMM multivariado, Sigma por régimen, vol targeting (2026-12-31)
+
+- Implementado en src/regime.py + timing.py/backtest.py/run_weekly.py:
+  features causales log-VIX, vol21 SPY, momentum 63d HYG/IEF (fallback
+  HYG/LQD u omitir documentado; en esta corrida no se omitió ninguna),
+  pendiente TNX-IRX y absorption ratio Kritzman (ventana trailing 252d,
+  top 20% eigenvalores de la correlación del panel). Estandarización
+  solo con el train expanding de cada refit trimestral anclado al
+  inicio; probabilidades FILTRADAS (nunca suavizadas), estados
+  ordenados por vol21. Régimen (p filtradas) y contexto
+  (tendencia/contrarian/estrés/estacionalidad) se reportan por
+  separado; el score 0-100 queda como legado de compatibilidad.
+- Sigma_t = sum_k p_k Sigma_k con Sigma_k ponderada por p filtradas
+  históricas de la ventana y encogida 50% a la Sigma base; p vigente =
+  último fin de mes estrictamente anterior al rebalanceo. Vol
+  targeting s=min(1, sigma_target=10%/sigma_p_hat), resto a SHY
+  (overlay; SHY máximo observado 0.298, sin superar el tope 35%).
+- Criterio PREDECLARADO en config antes de correr: habilitar default
+  solo si en AMBOS universos MaxDD mejora >=1pp o vol baja >=0.5pp,
+  sin perder >0.03 Sharpe ni subir turnover >0.3 vs perfil_moderado.
+- Ablación: misma descarga/índice/OOS; perfil_moderado y 1/N
+  reproducen fases 1/3. CSV: reports/ablation_phase4.csv
+  (`scripts/ablation_v2.py --phase 4`). IC95 ΔSharpe vs moderado:
+  etf_clean regime -0.019 [-0.076,0.031], voltarget 0.000 [0,0],
+  regime+voltarget -0.019; combined regime -0.033 [-0.127,0.050],
+  voltarget 0.000 [-0.001,0.001], regime+voltarget -0.034.
+
+| Etapa | Estrategia | Sharpe | CAGR | Vol | MaxDD | Calmar | Turnover anual | Pos >1% (último) | IC95 ΔSharpe vs 1/N |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| fase4_etf_clean | perfil_moderado | 0.490 | 6.28% | 8.47% | -17.89% | 0.351 | 0.861 | 18 | [-0.437, 0.165] |
+| fase4_etf_clean | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase4_etf_clean | perfil_moderado_regime | 0.471 | 6.02% | 8.25% | -17.09% | 0.352 | 1.007 | 18 | [-0.481, 0.163] |
+| fase4_etf_clean | perfil_moderado_voltarget | 0.490 | 6.28% | 8.47% | -17.89% | 0.351 | 0.861 | 18 | [-0.437, 0.165] |
+| fase4_etf_clean | perfil_moderado_regime_voltarget | 0.471 | 6.02% | 8.25% | -17.09% | 0.352 | 1.007 | 18 | [-0.481, 0.163] |
+| fase4_etf_clean | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase4_etf_clean | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+| fase4_combined | perfil_moderado | 0.691 | 9.30% | 10.31% | -19.20% | 0.484 | 1.116 | 35 | [-0.612, 0.046] |
+| fase4_combined | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase4_combined | perfil_moderado_regime | 0.658 | 8.61% | 9.79% | -16.89% | 0.510 | 1.339 | 25 | [-0.681, 0.042] |
+| fase4_combined | perfil_moderado_voltarget | 0.691 | 9.30% | 10.31% | -19.20% | 0.484 | 1.115 | 35 | [-0.611, 0.046] |
+| fase4_combined | perfil_moderado_regime_voltarget | 0.657 | 8.61% | 9.79% | -16.89% | 0.509 | 1.338 | 25 | [-0.681, 0.042] |
+| fase4_combined | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase4_combined | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+
+Lectura honesta fase 4:
+- **No se habilita ningún default** (regime.enabled=false,
+  vol_target_enabled=false): Sigma por régimen mejora MaxDD en ambos
+  (-17.89%->-17.09% etf_clean; -19.20%->-16.89% combined) y baja vol
+  (-0.22pp/-0.52pp) con turnover +0.15/+0.22, pero etf_clean no llega
+  al umbral predeclared (DD +0.80pp <1pp, vol -0.22pp <0.5pp) y
+  combined pierde 0.033 de Sharpe (>0.03). Cerca, no cumple; no se
+  mueven los umbrales a posteriori. Queda como opción documentada y
+  columnas extra en la corrida semanal.
+- **Vol targeting con sigma_target=10% es inerte** sobre el perfil
+  moderado: sigma_p_hat casi nunca supera 10% (lambda=8 ya apunta a
+  esa zona), resultados idénticos al baseline en ambos universos. No
+  se baja el target para fabricar efecto; con perfiles agresivos o
+  sigma_target menor sí mordería (no ablacionado).
+- Diagnóstico del HMM: probabilidades muy polarizadas (0/1) y estado
+  transición casi nunca dominante (4 de 138 meses; medias p_calma
+  0.49/p_transicion 0.03/p_estres 0.48): en la práctica 2 estados, y
+  calma/transición se separan por pendiente/absorción más que por
+  vol21 (medias estandarizadas -0.44 vs -0.42), así que la etiqueta
+  por vol es frágil entre esos dos. Al corte 2026-12-30 p_estres=0.998
+  con vol21 SPY ~20% y crédito HYG/IEF negativo: coherente con el
+  cierre del año, no un artefacto evidente. Regularizar emisiones o
+  reducir features queda para fase 5+, sin ajustar a posteriori aquí.
+- Ojo: las p dependen del panel de absorción (combined p_estres=0.999
+  al corte vs etf_clean p_transicion=0.999 en run_weekly): otra señal
+  de fragilidad de etiquetas calma/transición/estrés entre paneles.
+- Test de truncamiento explícito en tests/smoke_timing.py: p filtradas
+  y pesos regime+voltarget en t0 idénticos corriendo hasta t1>t0.
+
 ## Fases v2 restantes
-4. HMM multivariado + Σ por régimen + vol targeting (sigma_target).
 5. DSR, IC stationary bootstrap, no-trade zones, Kupiec/Christoffersen,
 EVT, atribución por factores, FHS, IC/ICIR ranking.
 6. Reportes/frontend v2.

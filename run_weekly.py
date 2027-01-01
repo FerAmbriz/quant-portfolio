@@ -35,6 +35,8 @@ from src.data import daily_returns, etf_tickers, load_universe, universe_tickers
 from src.montecarlo import simulate
 from src.optimize import OPTIMIZERS, portfolio_stats, utility
 from src.optimize_cvxpy import mean_cvar_cvxpy, nco_cvxpy, robust_cvxpy, utility_cvxpy
+from src.regime import (filtered_regime_probs, probs_at, regime_covariance,
+                        regime_features, vol_target_weights)
 from src.ranking import rank_assets
 from src.risk import (risk_contributions, stress_replay, ulcer_index,
                       var_cvar_historical, var_cvar_parametric)
@@ -111,6 +113,36 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         "mean_cvar": mean_cvar_cvxpy(mu, cov, tickers, cfg, rf=rf, returns=est),
         "nco": nco_cvxpy(mu, cov, tickers, cfg),
     }
+    # fase 4: variantes de régimen/vol-target como columnas extra; los
+    # defaults regime.enabled/vol_target_enabled están apagados tras la
+    # ablación (ver reports/ablation_v2.md), esto solo reporta.
+    regime_meta = {"enabled": bool((cfg.get("regime", {}) or {}).get("enabled")),
+                   "vol_target_enabled": bool(
+                       (cfg.get("regime", {}) or {}).get("vol_target_enabled"))}
+    try:
+        ctx_reg = context.copy()
+        if "HYG" not in prices.columns and "HYG" not in ctx_reg.columns:
+            from src.data import fetch_ticker
+            ctx_reg["HYG"] = fetch_ticker("HYG", cfg["history_start"])["close"]
+        feats, dropped_feats = regime_features(
+            prices, ctx_reg, cfg, panel_returns=returns_all[tickers])
+        probs_reg, info_reg = filtered_regime_probs(feats, cfg)
+        p_now = probs_reg.iloc[-1].values.astype(float)
+        cov_reg = regime_covariance(est, probs_reg, p_now, cov, cfg)
+        w_reg = utility(mu, cov_reg, tickers, cfg, lam_mod)
+        safe = (cfg.get("regime", {}) or {}).get("safe_asset", "SHY")
+        extras["perfil_moderado_regime"] = w_reg
+        extras["perfil_moderado_voltarget"] = vol_target_weights(
+            profiles[cfg["profile_default"]], cov, tickers, cfg, safe=safe)[0]
+        extras["perfil_moderado_regime_voltarget"] = vol_target_weights(
+            w_reg, cov_reg, tickers, cfg, safe=safe)[0]
+        regime_meta.update(
+            probs=dict(zip(["calma", "transicion", "estres"],
+                           [float(x) for x in p_now])),
+            features=list(feats.columns), features_omitidas=dropped_feats,
+            sigma_target=cfg["constraints"].get("sigma_target"))
+    except Exception as e:  # noqa: BLE001 - documentado, no tumba la corrida
+        regime_meta["error"] = f"{type(e).__name__}: {e}"
     all_w = {**results, **{f"perfil_{k}": v for k, v in profiles.items()},
              **extras}
     weights_df = pd.DataFrame(all_w, index=tickers)
@@ -178,7 +210,11 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
             sleeves = {mode: tickers}
         for sleeve, ts in sleeves.items():
             for window in ("rolling", "expanding"):
-                bt = walk_forward(returns_all, ts, cfg, rf_series, window)
+                bt = walk_forward(returns_all, ts, cfg, rf_series, window,
+                                  regime=probs_reg if (
+                                      regime_meta.get("enabled") or
+                                      regime_meta.get("vol_target_enabled"))
+                                  and "probs_reg" in dir() else None)
                 oos_start = min(r.index.min() for r in bt["daily"].values() if len(r))
                 bench = {f"{b}_buy_hold": returns_all[b].loc[oos_start:].dropna()
                          for b in cfg["benchmarks"] if b in returns_all.columns}
@@ -236,6 +272,7 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         "cov_method": cfg.get("estimation", {}).get("cov_method", "ledoit_wolf"),
         "pca_k_90pct": pca["k"],
         "optimizer": cfg.get("optimizer", {}),
+        "regime": {**(cfg.get("regime", {}) or {}), **regime_meta},
         "constraints": cfg.get("constraints", {}),
         "seed": cfg["seed"], "rf": rf, "rf_label": rf_label,
         "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes()).hexdigest(),

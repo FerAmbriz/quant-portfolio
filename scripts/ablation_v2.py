@@ -150,7 +150,42 @@ def main():
                       f"[{ci.loc['cand','ic95_lo']:.3f}, "
                       f"{ci.loc['cand','ic95_hi']:.3f}]", file=sys.stderr)
     elif args.phase == 4:
-        raise SystemExit("fase 4: ver bloque fase4")
+        # HMM multivariado: probs filtradas precalculadas una vez (causal,
+        # refit trimestral anclado al inicio) y reusadas en ambos universos.
+        # Criterio predeclared en config regime.* antes de correr.
+        from src.data import load_universe as _lu
+        from src.regime import filtered_regime_probs, regime_features
+        prices_c, _c, context, _m = _lu(cfg, "combined")
+        prices_e, _c2, _x, _m2 = _lu(cfg, "etf_clean")
+        union_prices = pd.concat([prices_c, prices_e.drop(columns=[
+            c for c in prices_e.columns if c in prices_c.columns])], axis=1)
+        feats, dropped = regime_features(union_prices, context, cfg,
+                                         panel_returns=returns)
+        probs, info = filtered_regime_probs(feats, cfg)
+        print(f"Features régimen: {list(feats.columns)} omitidas={dropped} "
+              f"probs {probs.index.min().date()}..{probs.index.max().date()} "
+              f"última={probs.iloc[-1].round(3).tolist()}", file=sys.stderr)
+        strats = ["perfil_moderado", "equal_weight",
+                  "perfil_moderado_regime", "perfil_moderado_voltarget",
+                  "perfil_moderado_regime_voltarget"]
+        for mode in ("etf_clean", "combined"):
+            etapa = f"fase4_{mode}"
+            bt, df = correr(cfg, returns, rf, mode, etapa,
+                            strategies=strats, regime=probs)
+            frames.append(df)
+            pd.concat(frames, ignore_index=True).to_csv(
+                ROOT / "reports" / "ablation_phase4.csv", index=False)
+            for cand in strats[2:]:
+                ci = sharpe_diff_ci(
+                    {"base": bt["daily"]["perfil_moderado"],
+                     "cand": bt["daily"][cand]}, rf, cfg, base="base")
+                shy = [float(w.get("SHY", 0)) for w in bt["weights"][cand]]
+                print(f"IC95 ΔSharpe {mode} {cand} vs perfil_moderado: "
+                      f"dif={ci.loc['cand','sharpe_diff_vs_ew']:.3f} "
+                      f"[{ci.loc['cand','ic95_lo']:.3f}, "
+                      f"{ci.loc['cand','ic95_hi']:.3f}] "
+                      f"SHY max={max(shy):.3f} medio={np.mean(shy):.3f}",
+                      file=sys.stderr)
     else:
         combos = [("anchor8", "ledoit_wolf", "lw_anchor8"),
                   ("black_litterman", "mp_denoised", "bl_mp"),
