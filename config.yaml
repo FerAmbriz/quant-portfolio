@@ -153,6 +153,9 @@ estimation:
   ewma_halflife: 60
 timing:                      # oportunidad de compra (priors, NO optimizados en muestra)
   hmm_states: 3
+  hmm_var_floor_rel: 0.0001  # Fase 0: piso de varianza HMM relativo a la
+                             # varianza global por feature (src/timing.py
+                             # GaussianHMM var_floor_rel; EM en log-space)
   weights: {tendencia: 0.25, contrarian: 0.20, regimen: 0.25, estres: 0.20, estacionalidad: 0.10}
   regime_points: [85, 55, 30]   # calma / transición / estrés
   seasonality_shrink_k: 24
@@ -197,8 +200,20 @@ regime:
 # universos reduzca el turnover anual >=25% sin perder >0.02 de Sharpe
 # ni empeorar MaxDD >1pp vs tau=0. Si ninguno cumple, default tau=0.
 validation:
+  # Fase 0 v3: DSR lee N y V del registro de experimentos
+  # (reports/experiment_registry.jsonl; backfill histórico 287 entradas /
+  # 195 ensayos distintos al 2026-12-31). dsr_trials/dsr_legacy_trials=35
+  # queda solo como fallback si el registro falta y para la columna
+  # legacy antes/después. El conteo anterior (35) subestimaba ensayos:
+  # omitía sleeves, ventana expanding, PR B CAPM y rejillas completas.
+  registry_path: reports/experiment_registry.jsonl
   dsr_trials: 35
-  dsr_trials_sensibilidad: [10, 35, 100]
+  dsr_legacy_trials: 35
+  dsr_trials_sensibilidad: [10, 35, 100, 300]
+  mc_align_vol_model: true   # Fase 0: bootstrap/FHS escalados a la vol
+                             # del modelo (mismo mu Y misma vol que
+                             # normal/t; antes bootstrap/FHS usaban vol
+                             # histórica y la comparación se confundía)
   bootstrap_reps: 2000
   block_days: 21               # block bootstrap pareado (v1)
   stationary_mean_block: 21    # Politis-Romano, longitudes geometricas

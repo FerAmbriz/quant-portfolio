@@ -295,8 +295,8 @@ export function MonteCarloFan({ montecarlo }: { montecarlo: MonteCarlo[] }) {
   return (
     <ChartFrame
       title="Abanico Monte Carlo a 12 meses (retorno acumulado del perfil moderado)"
-      subtitle="FHS GARCH es el motor más pesimista en cola; el bootstrap recentrado ya no hereda la media histórica alcista."
-      footnote="Nodos reales exportados en 0/1/3/6/12 meses, sin meses interpolados inventados (la curva entre nodos es solo guía visual). A la derecha, tira de percentiles terminales a 12 meses: no hay trayectorias guardadas, así que no se reconstruye una densidad ficticia."
+      subtitle="FHS GARCH es el motor más pesimista en cola. Los 4 motores comparten μ y vol del modelo (Fase 0: antes bootstrap/FHS usaban vol histórica y la comparación se confundía)."
+      footnote="Nodos reales en 0/1/3/6/12 meses. Bootstrap escala desviaciones y FHS su vol incondicional a la vol del modelo (arranca en σ condicional escalada); IC95 de Monte Carlo de p5/mediana/prob. de pérdida en la tabla. Sin trayectorias guardadas: no se reconstruye una densidad ficticia."
       controls={
         <Segmented ariaLabel="Motor Monte Carlo" value={method} onChange={setMethod}
           options={MC_METHODS.filter((mm) => montecarlo.some((r) => r.metodo === mm.value))

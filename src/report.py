@@ -59,10 +59,14 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              f"VaR histórico 95% a 1 día: {pct(risk['var95_hist_1d'],2)}; "
              f"CVaR 99%: {pct(risk['cvar99_hist_1d'],2)}.")
     mc12 = mc[(mc.horizonte == "12_meses") & (mc.metodo == "block_bootstrap")].iloc[0]
-    L.append(f"Monte Carlo (block bootstrap recentrado al mismo mu que normal/t, "
-             f"12 meses): mediana {pct(mc12.p50)}, "
-             f"p5 {pct(mc12.p5)}, p95 {pct(mc12.p95)}, probabilidad de pérdida "
-             f"{pct(mc12.prob_perdida)}, de superar a SPY {pct(mc12.prob_superar_spy)}.")
+    L.append(f"Monte Carlo (block bootstrap recentrado al mismo mu Y misma "
+             f"vol del modelo que normal/t —Fase 0 v3—, 12 meses): mediana "
+             f"{pct(mc12.p50)}, p5 {pct(mc12.p5)} "
+             f"(IC95 MC [{pct(mc12.get('p5_ic95_lo'))}, "
+             f"{pct(mc12.get('p5_ic95_hi'))}]), p95 {pct(mc12.p95)}, "
+             f"probabilidad de pérdida {pct(mc12.prob_perdida)} "
+             f"±{pct(1.96 * (mc12.get('prob_perdida_se') or 0), 2)} (IC95 MC), "
+             f"de superar a SPY {pct(mc12.prob_superar_spy)}.")
 
     L.append("\n## B. Portafolio recomendado por perfil (modelo, no asesoría)")
     L.append(table(alloc[alloc.peso > 0.003],
@@ -74,12 +78,23 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     L.append("\n## C. Rendimientos proyectados (Monte Carlo, 50,000 trayectorias)")
     L.append("Escenarios: p5 ≈ pesimista, p50 = base (mediana), p95 ≈ optimista. "
              "Son percentiles estadísticos, no límites garantizados.")
-    mc_show = mc.set_index(["metodo", "horizonte"])[
-        ["p5", "p25", "p50", "p75", "p95", "prob_perdida", "prob_superar_spy",
-         "var95", "cvar95", "mediana_usd"]]
-    L.append(table(mc_show, pct_cols=("p5", "p25", "p50", "p75", "p95",
-                                      "prob_perdida", "prob_superar_spy",
-                                      "var95", "cvar95")))
+    cols_mc = [c for c in ["p5", "p5_ic95_lo", "p5_ic95_hi", "p25", "p50",
+                           "p50_ic95_lo", "p50_ic95_hi", "p75", "p95",
+                           "prob_perdida", "prob_perdida_ic95_lo",
+                           "prob_perdida_ic95_hi", "prob_superar_spy",
+                           "var95", "cvar95", "mediana_usd",
+                           "vol_portafolio_anual_objetivo", "base_vol"]
+               if c in mc.columns]
+    mc_show = mc.set_index(["metodo", "horizonte"])[cols_mc]
+    L.append(table(mc_show, pct_cols=tuple(
+        c for c in cols_mc if c not in ("mediana_usd", "base_vol"))))
+    L.append("IC95 MC = incertidumbre de simulación con 50,000 trayectorias "
+             "(binomial para prob. de pérdida, estadístico de orden para "
+             "p5/mediana), no incertidumbre del modelo. Base de vol por "
+             "método en `base_vol`: desde Fase 0 v3 los cuatro métodos "
+             "comparten mu y vol del portafolio (bootstrap escala "
+             "desviaciones; FHS escala su vol incondicional y arranca en "
+             "sigma_next condicional escalada).")
     L.append("\n![Monte Carlo](charts/montecarlo.png)")
 
     L.append("\n## D. Análisis de riesgo")
@@ -102,8 +117,12 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              "block bootstrap pareado (bloques de 10 días) y FHS (residuos "
              "estandarizados GARCH(1,1) remuestreados en bloques con "
              "volatilidad dinámica, fase 5), todos recentrados al mismo "
-             "retorno esperado (portafolio y SPY): solo difiere la forma/"
-             "dinámica, no la media. La t, el bootstrap y FHS capturan "
+             "retorno esperado (portafolio y SPY) y —Fase 0 v3— a la misma "
+             "volatilidad del portafolio (la del modelo; antes bootstrap/"
+             "FHS usaban la vol histórica y la comparación entre métodos "
+             "se confundía con diferencia de vol): solo difiere la forma/"
+             "dinámica, no la media ni la vol incondicional. La t, el "
+             "bootstrap y FHS capturan "
              "colas y clustering que la normal ignora; compara sus p5 y "
              "prob. de pérdida.")
 
@@ -111,7 +130,9 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     if bt:
         for key, summ in bt.items():
             L.append(f"\n### {key} (rebalanceo mensual, costos "
-                     f"{cfg['transaction_cost_bps']+cfg['slippage_bps']} bps por rotación)")
+                     f"{cfg['transaction_cost_bps']+cfg['slippage_bps']} bps "
+                     f"sobre nocional Σ|Δw|; turnover = UNA VÍA "
+                     f"(1/2)Σ|Δw| mensual ×12)")
             cols = [c for c in ["cagr", "vol", "sharpe", "sortino", "max_drawdown",
                                 "calmar", "rotacion_mensual_media",
                                 "estabilidad_pesos", "sharpe_diff_vs_ew",
@@ -148,27 +169,50 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
                  "cvxpy gamma_turnover=0.02 y NCO son candidatos).")
         if validacion.get("dsr"):
             dsr_df = pd.DataFrame(validacion["dsr"]).set_index("estrategia")
-            cols = [c for c in ["sharpe_anual", "sr0_anual", "dsr", "psr_vs_0",
-                                "skew", "kurtosis_exceso", "dsr_n10",
-                                "dsr_n100"] if c in dsr_df.columns]
-            L.append(f"\n### Deflated Sharpe Ratio (N={validacion.get('dsr_trials')} "
-                     "configuraciones evaluadas, conteo en config.yaml)")
+            cols = [c for c in ["sharpe_anual", "sr0_anual", "dsr",
+                                "dsr_legacy", "sr0_legacy_anual", "psr_vs_0",
+                                "skew", "kurtosis_exceso", "dsr_n35",
+                                "dsr_n300"] if c in dsr_df.columns]
+            L.append(f"\n### Deflated Sharpe Ratio honesto "
+                     f"(N={validacion.get('dsr_trials')} ensayos del registro "
+                     f"de experimentos; legacy N="
+                     f"{validacion.get('dsr_trials_legacy', 35)} al lado)")
             L.append(table(dsr_df[cols]))
-            L.append("DSR = prob. de que el Sharpe verdadero supere el máximo "
-                     "esperado por azar tras N ensayos (SR0). <0.95 no es "
-                     "concluyente tras selección múltiple; no corrige sesgo "
-                     "de supervivencia.")
+            L.append("Corrección Fase 0 v3: el N=35 anterior era de memoria "
+                     "y omitía sleeves, ventana expanding, PR B CAPM y "
+                     "rejillas completas; V venía de otra población. Ahora "
+                     "N y V salen de `reports/experiment_registry.jsonl` "
+                     "(configuraciones distintas evaluadas OOS; cota "
+                     "inferior: la exploración pre-registro no está). "
+                     "`dsr_legacy` reproduce el número anterior para "
+                     "comparar antes/después. DSR = prob. de que el Sharpe "
+                     "verdadero supere el máximo esperado por azar tras N "
+                     "ensayos (SR0). <0.95 no es concluyente tras selección "
+                     "múltiple; no corrige sesgo de supervivencia. Con el "
+                     "conteo honesto ningún DSR llega a 0.95 en ningún "
+                     "universo: la evidencia ajustada por selección es más "
+                     "débil de lo publicado antes.")
+        if validacion.get("fallos_estrategias"):
+            L.append("\n### Estrategias fallidas en el walk-forward "
+                     "(registradas, no abortaron la corrida)")
+            for nombre, f in validacion["fallos_estrategias"].items():
+                L.append(f"- {nombre}: desde {f['fecha']} — {f['motivo']}")
         if validacion.get("breakeven_vs_ew"):
             be_df = pd.DataFrame(validacion["breakeven_vs_ew"]).T
             pesos = pd.DataFrame(validacion.get("pesos_oos_resumen", {})).T
             if len(pesos):
                 be_df["turnover_anual"] = pesos["turnover_anual"]
                 be_df["pct_sin_operar"] = pesos["pct_rebalanceos_sin_operar"]
-            L.append("\n### Turnover anualizado y costo breakeven vs 1/N (bps/nocional)")
+            L.append("\n### Turnover anualizado UNA VÍA ((1/2)Σ|Δw| mensual "
+                     "×12) y costo breakeven vs 1/N (bps/nocional Σ|Δw|)")
             L.append(table(be_df[[c for c in ["turnover_anual", "pct_sin_operar",
                                               "breakeven_bps_vs_ew",
                                               "sharpe_bruto"] if c in be_df]]))
-            L.append("Breakeven negativo = ni a costo cero alcanza a 1/N en "
+            L.append("Turnover una vía: los valores publicados siempre "
+                     "fueron (1/2)Σ|Δw| anual, aunque la ablación v2 los "
+                     "declaraba Σ|Δw| (corrección de etiqueta Fase 0 v3, "
+                     "valores sin cambio; Σ|Δw| anual = 2× turnover). "
+                     "Breakeven negativo = ni a costo cero alcanza a 1/N en "
                      "Sharpe (requeriría subsidio). Series de pesos OOS por "
                      "estrategia en `weights_oos/`.")
         if validacion.get("stationary_vs_ew"):

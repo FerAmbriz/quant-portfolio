@@ -24,6 +24,12 @@ export interface MonteCarlo {
   media: Num; prob_perdida: Num; prob_superar_spy: Num;
   var95: Num; cvar95: Num; var99: Num; cvar99: Num;
   mediana_usd: Num; p5_usd: Num; p95_usd: Num;
+  // Aditivo Fase 0 v3 (opcionales: JSON viejos degradan)
+  p5_ic95_lo?: Num; p5_ic95_hi?: Num; p50_ic95_lo?: Num; p50_ic95_hi?: Num;
+  prob_perdida_se?: Num; prob_perdida_ic95_lo?: Num;
+  prob_perdida_ic95_hi?: Num; n_trayectorias?: Num;
+  vol_portafolio_anual_objetivo?: Num;
+  vol_historica_portafolio_anual?: Num; base_vol?: string;
 }
 export interface BacktestRow {
   estrategia: string; cagr: Num; vol: Num; sharpe: Num; sortino: Num;
@@ -56,7 +62,8 @@ export interface Latest {
     etfs: string[]; stocks: string[]; benchmarks: string[];
     costos_bps: Num; fuente_datos: string;
     universe_mode?: string; weekly_universes?: string[];
-    no_trade_tau?: Num; dsr_trials?: Num;
+    no_trade_tau?: Num; dsr_trials?: Num; dsr_trials_legacy?: Num;
+    turnover_definicion?: string;
     fetched_at_utc?: string;
     data_sources?: Record<string, number> | null;
     cache_fallback_tickers?: string[] | null;
@@ -179,6 +186,13 @@ export interface BloqueV2 {
   defaults: Record<string, unknown>;
   universos: { combined: BloqueUniverso | null; etf_clean: BloqueUniverso | null };
   ablacion: { filas: FilaAblacion[]; resumen_fase5: unknown };
+  registro?: {
+    n_entradas?: Num; n_ensayos?: Num;
+    entradas_por_origen?: Record<string, Num>;
+    regla_conteo?: string;
+    [k: string]: unknown;
+  } | null;
+  definiciones?: Record<string, string>;
   mapa_sectores?: Record<string, string>;
   mapa_clases?: Record<string, string>;
   topes?: {

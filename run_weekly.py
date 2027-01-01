@@ -115,13 +115,23 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
     # fase 3: motores alternativos como columnas extra (no alimentan el
     # frontend salvo que engine/default cambie tras ablación)
     lam_mod = cfg["profiles"][cfg["profile_default"]]
-    extras = {
-        "perfil_moderado_cvxpy": utility_cvxpy(mu, cov, tickers, cfg, lam_mod),
-        "robusto_moderado": robust_cvxpy(mu, cov, tickers, cfg, lam_mod,
-                                         n_obs=len(est)),
-        "mean_cvar": mean_cvar_cvxpy(mu, cov, tickers, cfg, rf=rf, returns=est),
-        "nco": nco_cvxpy(mu, cov, tickers, cfg),
-    }
+    # Fase 0 v3: un motor extra infactible (p. ej. mean-CVaR) se registra
+    # y se omite de la foto; no tumba la corrida ni inventa pesos.
+    extras, extras_fallos = {}, {}
+    for _nombre, _fn in {
+        "perfil_moderado_cvxpy": lambda: utility_cvxpy(
+            mu, cov, tickers, cfg, lam_mod),
+        "robusto_moderado": lambda: robust_cvxpy(
+            mu, cov, tickers, cfg, lam_mod, n_obs=len(est)),
+        "mean_cvar": lambda: mean_cvar_cvxpy(
+            mu, cov, tickers, cfg, rf=rf, returns=est),
+        "nco": lambda: nco_cvxpy(mu, cov, tickers, cfg),
+    }.items():
+        try:
+            extras[_nombre] = _fn()
+        except Exception as e:  # noqa: BLE001 - registrado en run_meta
+            extras_fallos[_nombre] = f"{type(e).__name__}: {e}"
+            print(f"AVISO motor extra {_nombre} falló: {extras_fallos[_nombre]}")
     # fase 4: variantes de régimen/vol-target como columnas extra; los
     # defaults regime.enabled/vol_target_enabled están apagados tras la
     # ablación (ver reports/ablation_v2.md), esto solo reporta.
@@ -277,11 +287,15 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
         dsr = dsr_table(diarios, rf_series, cfg)
         dsr.to_csv(out / "dsr.csv")
         stat_ci = sharpe_diff_ci_stationary(diarios, rf_series, cfg)
-        be = {sname: breakeven_cost_bps(
+        fallos_bt = bt_principal.get("fallos") or {}
+        be = {sname: ({"breakeven_bps_vs_ew": float("nan"),
+                       "nota": f"estrategia fallida: "
+                               f"{fallos_bt[sname]['motivo']}"}
+                      if sname in fallos_bt else breakeven_cost_bps(
                   bt_principal["daily_gross"][sname],
                   bt_principal["traded"][sname],
                   bt_principal["daily_gross"]["equal_weight"],
-                  bt_principal["traded"]["equal_weight"], rf_series, cfg)
+                  bt_principal["traded"]["equal_weight"], rf_series, cfg))
               for sname in bt_principal["daily"]
               if sname != "equal_weight"}
         var_bt = var_backtest(
@@ -294,7 +308,8 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
             pesos_resumen[sname] = {
                 "n_rebalanceos": int(len(wdf)),
                 "turnover_anual": float(
-                    summ_p.loc[sname, "turnover_anual"]),
+                    summ_p.loc[sname, "turnover_anual"])
+                    if pd.notna(summ_p.loc[sname, "turnover_anual"]) else None,
                 "pct_rebalanceos_sin_operar": float(
                     summ_p.loc[sname, "pct_rebalanceos_sin_operar"])
                 if "pct_rebalanceos_sin_operar" in summ_p else 0.0,
@@ -302,10 +317,56 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
                 "pos_gt_1pct_media": float((wdf > 0.01).sum(axis=1).mean()),
                 "peso_max_ultimo": float(wdf.iloc[-1].max()),
                 "estabilidad_pesos": float(
-                    summ_p.loc[sname, "estabilidad_pesos"]),
+                    summ_p.loc[sname, "estabilidad_pesos"])
+                    if pd.notna(summ_p.loc[sname, "estabilidad_pesos"]) else None,
             }
+        # Fase 0 v3: registro de experimentos (append live idempotente;
+        # misma config en otro corte no crea ensayo nuevo) + DSR honesto
+        from src.registry import (append_entries, dsr_inputs, git_sha,
+                                  load_registry, make_entry,
+                                  registry_summary, resolve_path)
+        reg_inputs = dsr_inputs(cfg)
+        tau_cfg = float((cfg.get("validation", {}) or {}).get(
+            "no_trade_tau", 0.0) or 0.0)
+        entradas_live = []
+        for sname in bt_principal["daily"]:
+            fila = summ_p.loc[sname] if sname in summ_p.index else {}
+            entradas_live.append(make_entry(
+                fecha=as_of, fuente="live", origen="run_weekly",
+                etapa=f"{mode}_rolling", estrategia=sname, universo=mode,
+                ventana="rolling",
+                descriptor={"universo": mode, "ventana": "rolling",
+                            "estrategia": sname,
+                            "variante": "equal_weight,topes"
+                            if sname == "equal_weight" else
+                            "mu=anchor8,cov=ledoit_wolf,topes",
+                            "no_trade_tau": tau_cfg,
+                            **({"hrp_min_weight_exempt": True}
+                               if sname == "hrp" else {})},
+                metricas={k: (float(fila[k]) if k in fila
+                              and pd.notna(fila[k]) else None)
+                          for k in ("sharpe", "cagr", "vol", "max_drawdown",
+                                    "turnover_anual")},
+                hiperparams={"no_trade_tau": tau_cfg},
+                semilla=cfg["seed"],
+                estado="failed" if sname in fallos_bt else "success",
+                nota=(fallos_bt[sname]["motivo"] if sname in fallos_bt
+                      else "corrida semanal; turnover una vía"),
+                sha=git_sha()))
+        reg_append = append_entries(entradas_live, resolve_path(cfg))
         validacion.update({
-            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "dsr_trials": (reg_inputs["n_trials"] if reg_inputs else
+                           cfg.get("validation", {}).get("dsr_trials")),
+            "dsr_trials_legacy": cfg.get("validation", {}).get(
+                "dsr_legacy_trials", 35),
+            "dsr_fuente": "registro" if reg_inputs else
+                          "fallback_config_sin_registro",
+            "registro": {**registry_summary(
+                load_registry(resolve_path(cfg))),
+                "append_live": reg_append},
+            "fallos_estrategias": fallos_bt,
+            "turnover_definicion": "una vía: media mensual de "
+                                   "(1/2)Σ|Δw| × 12",
             "dsr": dsr.reset_index(names="estrategia").to_dict("records"),
             "stationary_vs_ew": stat_ci.reset_index(
                 names="estrategia").to_dict("records"),
@@ -372,6 +433,9 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None,
         "tickers": tickers, "dropped_no_full_history": dropped,
         "mc_df_t": mc.attrs.get("df_t"),
         "mc_fhs": mc.attrs.get("fhs"),
+        "mc_align_vol_model": mc.attrs.get("mc_align_vol_model"),
+        "mc_escala_bootstrap_vol": mc.attrs.get("escala_bootstrap_vol"),
+        "extras_fallos": extras_fallos,
         "validation": cfg.get("validation", {}),
         "ranking_ic": ic_resumen,
     }

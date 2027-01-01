@@ -27,83 +27,144 @@ import pandas as pd
 from scipy import stats
 
 # ---------------------------------------------------------------- HMM propio
-class GaussianHMM:
-    """HMM gaussiano diagonal, EM con forward-backward escalado (K estados)."""
+def _logsumexp(a, axis=None):
+    a = np.asarray(a, dtype=float)
+    m = np.max(a, axis=axis, keepdims=True)
+    m_safe = np.where(np.isfinite(m), m, 0.0)
+    out = m_safe + np.log(np.sum(np.exp(a - m_safe), axis=axis, keepdims=True))
+    return np.squeeze(out, axis=axis) if axis is not None else float(np.squeeze(out))
 
-    def __init__(self, k=3, seed=0, max_iter=80, tol=1e-5):
+
+class GaussianHMM:
+    """HMM gaussiano diagonal, EM en ESPACIO LOGARÍTMICO (Fase 0 v3).
+
+    Corrección auditoría v3 §3.5: la versión escalada producía probs NaN
+    ante outlier + varianza colapsada al piso absoluto 1e-6 (emisión 0 en
+    todos los estados, scale=0, división por cero en gamma/xi). Ahora:
+    - forward/backward/gamma/xi con logsumexp (sin scale que pueda ser 0);
+    - piso de varianza RELATIVO a la varianza global de cada feature en la
+      ventana de ajuste (var_floor_rel * var_global, default 1e-4), no
+      absoluto: un estado no colapsa a una delta sobre un punto;
+    - log-emisiones acotadas inferiormente (-1e12) y entradas no finitas
+      rechazadas con error claro en fit/filtered_probs;
+    - guardas Nk/A: un estado sin masa conserva mu/var previos y su fila
+      de A se renormaliza (nunca NaN).
+    Solo probabilidades FILTRADAS para señales (forward); el suavizado
+    gamma/xi vive dentro del EM de ajuste, como antes."""
+
+    def __init__(self, k=3, seed=0, max_iter=80, tol=1e-5,
+                 var_floor_rel=1e-4):
         self.k, self.seed, self.max_iter, self.tol = k, seed, max_iter, tol
+        self.var_floor_rel = float(var_floor_rel)
+
+    @staticmethod
+    def _check_X(X):
+        X = np.asarray(X, dtype=float)
+        if X.ndim != 2 or len(X) == 0:
+            raise ValueError("HMM: X debe ser (T,D) con T>=1")
+        if not np.isfinite(X).all():
+            raise ValueError("HMM: X contiene NaN/inf; limpiar antes de ajustar")
+        return X
+
+    def _var_floor(self, X):
+        # piso relativo por feature; suelo absoluto ínfimo solo si la
+        # feature es constante en toda la ventana (var global 0)
+        return np.maximum(self.var_floor_rel * X.var(axis=0), 1e-12)
 
     def _log_emission(self, X):
-        # X: (T,D) -> (T,K) log N(x | mu_k, diag(var_k))
-        T, D = X.shape
-        out = np.empty((T, self.k))
+        # X: (T,D) -> (T,K) log N(x | mu_k, diag(var_k)), siempre finito
+        var = np.maximum(self.var, 1e-300)
+        out = np.empty((len(X), self.k))
         for k in range(self.k):
             diff = X - self.mu[k]
-            out[:, k] = -0.5 * (np.sum(diff**2 / self.var[k], axis=1)
-                                + np.sum(np.log(2 * np.pi * self.var[k])))
-        return out
+            out[:, k] = -0.5 * (np.sum(diff**2 / var[k], axis=1)
+                                + np.sum(np.log(2 * np.pi * var[k])))
+        return np.clip(out, -1e12, 1e12)
 
-    def _forward(self, logB):
+    def _log_forward(self, logB):
         T, K = logB.shape
-        B = np.exp(logB - logB.max(axis=1, keepdims=True))
-        alpha = np.empty((T, K)); scale = np.empty(T)
-        alpha[0] = self.pi * B[0]; scale[0] = alpha[0].sum(); alpha[0] /= scale[0]
+        logA = np.log(np.clip(self.A, 1e-300, None))
+        log_alpha = np.empty((T, K))
+        log_alpha[0] = np.log(np.clip(self.pi, 1e-300, None)) + logB[0]
         for t in range(1, T):
-            alpha[t] = (alpha[t-1] @ self.A) * B[t]
-            scale[t] = alpha[t].sum(); alpha[t] /= scale[t]
-        loglik = float(np.sum(np.log(scale) + logB.max(axis=1)))
-        return alpha, scale, B, loglik
+            log_alpha[t] = logB[t] + _logsumexp(
+                log_alpha[t - 1][:, None] + logA, axis=0)
+        loglik = float(_logsumexp(log_alpha[-1]))
+        return log_alpha, loglik
 
-    def _backward(self, B, scale):
-        T, K = B.shape
-        beta = np.empty((T, K)); beta[-1] = 1.0
+    def _log_backward(self, logB):
+        T, K = logB.shape
+        logA = np.log(np.clip(self.A, 1e-300, None))
+        log_beta = np.zeros((T, K))
         for t in range(T - 2, -1, -1):
-            beta[t] = (self.A @ (B[t+1] * beta[t+1])) / scale[t+1]
-        return beta
+            log_beta[t] = _logsumexp(
+                logA + (logB[t + 1] + log_beta[t + 1])[None, :], axis=1)
+        return log_beta
 
     def fit(self, X, init=None):
+        X = self._check_X(X)
+        floor = self._var_floor(X)
         if init is not None:  # warm-start: parámetros del refit anterior
             self.mu, self.var, self.A, self.pi = (init.mu.copy(), init.var.copy(),
                                                   init.A.copy(), init.pi.copy())
-            return self._em(X)
-        rng = np.random.default_rng(self.seed)
+            self.var = np.maximum(self.var, floor)
+            return self._em(X, floor)
         T, D = X.shape
-        # init determinista: terciles de |retorno| (volatilidad) de la 1a feature
+        # init determinista: terciles de |primera feature|
         order = np.argsort(np.abs(X[:, 0]))
         groups = np.array_split(order, self.k)
         self.mu = np.array([X[g].mean(axis=0) for g in groups])
-        self.var = np.array([X[g].var(axis=0) + 1e-4 for g in groups])
+        self.var = np.maximum(
+            np.array([X[g].var(axis=0) for g in groups]), floor)
         self.A = np.full((self.k, self.k), 0.05 / max(self.k - 1, 1))
         np.fill_diagonal(self.A, 0.95)
         self.pi = np.full(self.k, 1.0 / self.k)
-        return self._em(X)
+        return self._em(X, floor)
 
-    def _em(self, X):
+    def _em(self, X, floor):
         prev = -np.inf
         for _ in range(self.max_iter):
             logB = self._log_emission(X)
-            alpha, scale, B, ll = self._forward(logB)
-            beta = self._backward(B, scale)
-            gamma = alpha * beta; gamma /= gamma.sum(axis=1, keepdims=True)
-            m = (alpha[:-1][:, :, None] * self.A[None]) * (B[1:] * beta[1:])[:, None, :]
-            xi_sum = (m / m.sum(axis=(1, 2), keepdims=True)).sum(axis=0)
-            self.pi = gamma[0]
-            self.A = xi_sum / xi_sum.sum(axis=1, keepdims=True)
+            log_alpha, ll = self._log_forward(logB)
+            log_beta = self._log_backward(logB)
+            log_gamma = log_alpha + log_beta
+            log_gamma -= _logsumexp(log_gamma, axis=1)[:, None]
+            gamma = np.exp(log_gamma)
+            logA = np.log(np.clip(self.A, 1e-300, None))
+            log_xi = (log_alpha[:-1][:, :, None] + logA[None]
+                      + (logB[1:] + log_beta[1:])[:, None, :])
+            log_xi -= _logsumexp(log_xi.reshape(len(X) - 1, -1),
+                                 axis=1)[:, None, None]
+            xi_sum = np.exp(log_xi).sum(axis=0) if len(X) > 1 else self.A.copy()
+            self.pi = gamma[0] / max(gamma[0].sum(), 1e-300)
+            row = xi_sum.sum(axis=1, keepdims=True)
+            self.A = np.where(row > 1e-12, xi_sum / np.maximum(row, 1e-300),
+                              self.A)
+            self.A = self.A / self.A.sum(axis=1, keepdims=True)
             Nk = gamma.sum(axis=0)
-            self.mu = (gamma.T @ X) / Nk[:, None]
             for k in range(self.k):
+                if Nk[k] <= 1e-10:
+                    continue  # estado sin masa: conserva mu/var (sin NaN)
+                self.mu[k] = (gamma[:, k][:, None] * X).sum(axis=0) / Nk[k]
                 diff = X - self.mu[k]
-                self.var[k] = (gamma[:, k][:, None] * diff**2).sum(axis=0) / Nk[k] + 1e-6
+                self.var[k] = np.maximum(
+                    (gamma[:, k][:, None] * diff**2).sum(axis=0) / Nk[k],
+                    floor)
             if abs(ll - prev) < self.tol * (abs(ll) + 1):
+                prev = ll
                 break
             prev = ll
         self.loglik_ = prev
         return self
 
     def filtered_probs(self, X):
-        """P(estado_t | datos <= t): solo forward, apto para señales."""
-        alpha, _, _, _ = self._forward(self._log_emission(X))
-        return alpha
+        """P(estado_t | datos <= t): solo forward, apto para señales.
+        Filas suman 1 y son finitas incluso ante outliers extremos."""
+        X = self._check_X(X)
+        log_alpha, _ = self._log_forward(self._log_emission(X))
+        log_p = log_alpha - _logsumexp(log_alpha, axis=1)[:, None]
+        p = np.exp(log_p)
+        return p / p.sum(axis=1, keepdims=True)
 
 
 def order_states_by_vol(hmm: GaussianHMM, feat_std_ret: float):

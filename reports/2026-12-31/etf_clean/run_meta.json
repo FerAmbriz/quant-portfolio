@@ -1,6 +1,6 @@
 {
  "as_of": "2026-12-31",
- "fetched_at_utc": "2026-12-31T22:44:58.790053+00:00",
+ "fetched_at_utc": "2027-01-01T02:04:14.609706+00:00",
  "universe_mode": "etf_clean",
  "alignment": {
   "n_tickers": 18,
@@ -120,12 +120,12 @@
   }
  },
  "data_sources": {
-  "yahoo_fresh": 21,
-  "cache": 0,
+  "yahoo_fresh": 0,
+  "cache": 21,
   "cache_fallback": 0
  },
  "cache_fallback_tickers": [],
- "max_age_hours": 0.0,
+ "max_age_hours": 20.0,
  "mu_method": "anchor8",
  "cov_method": "ledoit_wolf",
  "pca_k_90pct": 7,
@@ -149,9 +149,9 @@
   "sigma_shrink": 0.5,
   "safe_asset": "SHY",
   "probs": {
-   "calma": 3.0328380902086353e-07,
-   "transicion": 0.9996216685520497,
-   "estres": 0.0003780281641412931
+   "calma": 0.0024761130722081495,
+   "transicion": 2.7413436021364823e-05,
+   "estres": 0.9974964734917705
   },
   "features": [
    "logvix",
@@ -181,7 +181,7 @@
  "seed": 20261229,
  "rf": 0.04307000160217285,
  "rf_label": "^IRX \u00faltimo valor 4.31% (serie hist\u00f3rica en backtest)",
- "config_sha256": "e97d87085c35dbf9f977a5a5d3e61420cd2220cfc02e09a2f80d3999ea0cd71e",
+ "config_sha256": "fc7f09d6ccfc34e826a3b702882d76852da96a9093055c802cd73d31fad1f40f",
  "tickers": [
   "SPY",
   "IWM",
@@ -203,37 +203,47 @@
   "XLU"
  ],
  "dropped_no_full_history": [],
- "mc_df_t": 5.073169015144301,
+ "mc_df_t": 5.073168161694982,
  "mc_fhs": {
   "fhs_omega": [
-   9.962976737543426e-07,
-   3.7519905042468484e-06
+   9.962994712065202e-07,
+   3.751997001260541e-06
   ],
   "fhs_alpha": [
-   0.09387687156349718,
-   0.11162007104436772
+   0.09387724910604582,
+   0.1116204293189102
   ],
   "fhs_beta": [
-   0.8689166163607642,
-   0.8577437025284942
+   0.8689161672034601,
+   0.8577433523722995
   ],
   "fhs_sigma_next": [
-   0.004689958923781787,
-   0.011111265803361681
+   0.004689955212001811,
+   0.011111261192313832
   ],
+  "fhs_escala_vol_portafolio": 1.03066876772551,
+  "fhs_vol_incondicional_antes_anual": 0.08214579231457142,
+  "fhs_sigma_next_escalada_anual": 0.07673404307907636,
   "fhs_metodo": "garch",
   "fhs_convergio": [
    true,
    true
   ]
  },
+ "mc_align_vol_model": true,
+ "mc_escala_bootstrap_vol": 0.9957502019581146,
+ "extras_fallos": {},
  "validation": {
+  "registry_path": "reports/experiment_registry.jsonl",
   "dsr_trials": 35,
+  "dsr_legacy_trials": 35,
   "dsr_trials_sensibilidad": [
    10,
    35,
-   100
+   100,
+   300
   ],
+  "mc_align_vol_model": true,
   "bootstrap_reps": 2000,
   "block_days": 21,
   "stationary_mean_block": 21,

@@ -8,24 +8,24 @@
 
 ## A. Resumen ejecutivo
 Perfil moderado: 18 posiciones >1%, retorno esperado del modelo 8.3% anual, volatilidad esperada 8.5%. VaR histórico 95% a 1 día: 0.85%; CVaR 99%: 1.96%.
-Monte Carlo (block bootstrap recentrado al mismo mu que normal/t, 12 meses): mediana 8.6%, p5 -5.6%, p95 23.2%, probabilidad de pérdida 16.4%, de superar a SPY 50.5%.
+Monte Carlo (block bootstrap recentrado al mismo mu Y misma vol del modelo que normal/t —Fase 0 v3—, 12 meses): mediana 8.6%, p5 -5.5% (IC95 MC [-5.7%, -5.4%]), p95 23.2%, probabilidad de pérdida 16.3% ±0.32% (IC95 MC), de superar a SPY 50.6%.
 
 ## B. Portafolio recomendado por perfil (modelo, no asesoría)
 |     | peso   |   capital_usd |   precio |   acciones_est | ret_esperado   | vol   | contrib_riesgo   | tipo   |
 |:----|:-------|--------------:|---------:|---------------:|:---------------|:------|:-----------------|:-------|
-| SHY | 15.1%  |      15115.7  |    80.92 |         186.8  | 5.3%           | 2.8%  | 1.0%             | ETF    |
+| SHY | 15.1%  |      15115.8  |    80.92 |         186.8  | 5.3%           | 2.8%  | 1.0%             | ETF    |
 | DBC | 14.1%  |      14129.2  |    28.19 |         501.21 | 12.5%          | 19.2% | 19.1%            | ETF    |
-| XLE | 10.0%  |       9961.74 |    62.74 |         158.78 | 16.0%          | 25.4% | 21.4%            | ETF    |
-| XLV | 9.3%   |       9272.56 |   179.66 |          51.61 | 9.5%           | 15.5% | 9.7%             | ETF    |
-| TIP | 6.6%   |       6622.12 |   103.46 |          64.01 | 4.3%           | 6.4%  | 2.1%             | ETF    |
-| IEF | 6.1%   |       6139.46 |    89.62 |          68.51 | 3.7%           | 7.9%  | 1.6%             | ETF    |
-| HYG | 5.4%   |       5423.49 |    75.58 |          71.76 | 5.5%           | 7.7%  | 3.4%             | ETF    |
+| XLE | 10.0%  |       9961.75 |    62.74 |         158.78 | 16.0%          | 25.4% | 21.4%            | ETF    |
+| XLV | 9.3%   |       9272.55 |   179.66 |          51.61 | 9.5%           | 15.5% | 9.7%             | ETF    |
+| TIP | 6.6%   |       6622.11 |   103.46 |          64.01 | 4.3%           | 6.4%  | 2.1%             | ETF    |
+| IEF | 6.1%   |       6139.44 |    89.62 |          68.51 | 3.7%           | 7.9%  | 1.6%             | ETF    |
+| HYG | 5.4%   |       5423.51 |    75.58 |          71.76 | 5.5%           | 7.7%  | 3.4%             | ETF    |
 | XLU | 4.4%   |       4385.4  |    42.62 |         102.9  | 7.7%           | 17.4% | 5.0%             | ETF    |
-| LQD | 4.2%   |       4152.55 |   101.57 |          40.88 | 3.8%           | 8.8%  | 2.0%             | ETF    |
+| LQD | 4.2%   |       4152.56 |   101.57 |          40.88 | 3.8%           | 8.8%  | 2.0%             | ETF    |
 | GLD | 4.1%   |       4085.36 |   326.88 |          12.5  | 6.6%           | 19.6% | 4.0%             | ETF    |
 | XLK | 3.7%   |       3668.37 |   162.99 |          22.51 | 11.8%          | 27.1% | 7.1%             | ETF    |
-| SPY | 3.3%   |       3250.18 |   723.41 |           4.49 | 9.2%           | 17.6% | 5.1%             | ETF    |
-| XLF | 3.2%   |       3183.22 |    54.9  |          57.98 | 8.3%           | 18.3% | 4.5%             | ETF    |
+| SPY | 3.3%   |       3250.17 |   723.41 |           4.49 | 9.2%           | 17.6% | 5.1%             | ETF    |
+| XLF | 3.2%   |       3183.23 |    54.9  |          57.98 | 8.3%           | 18.3% | 4.5%             | ETF    |
 | EFA | 2.9%   |       2924.4  |    99.09 |          29.51 | 8.2%           | 16.8% | 4.2%             | ETF    |
 | EEM | 2.9%   |       2883.36 |    56.42 |          51.11 | 8.3%           | 20.9% | 4.2%             | ETF    |
 | TLT | 1.9%   |       1916.31 |    77.79 |          24.63 | 1.3%           | 15.5% | 0.9%             | ETF    |
@@ -48,32 +48,33 @@ Monte Carlo (block bootstrap recentrado al mismo mu que normal/t, 12 meses): med
 | robusto_moderado                 | 8.4%                 | 7.0%        |              0.59 |
 | mean_cvar                        | 6.3%                 | 4.7%        |              0.43 |
 | nco                              | 6.8%                 | 6.9%        |              0.37 |
-| perfil_moderado_regime           | 8.3%                 | 8.5%        |              0.47 |
+| perfil_moderado_regime           | 7.8%                 | 7.6%        |              0.46 |
 | perfil_moderado_voltarget        | 8.3%                 | 8.5%        |              0.47 |
-| perfil_moderado_regime_voltarget | 8.3%                 | 8.5%        |              0.47 |
+| perfil_moderado_regime_voltarget | 7.8%                 | 7.6%        |              0.46 |
 
 ![Pesos](charts/weights.png)
 
 ## C. Rendimientos proyectados (Monte Carlo, 50,000 trayectorias)
 Escenarios: p5 ≈ pesimista, p50 = base (mediana), p95 ≈ optimista. Son percentiles estadísticos, no límites garantizados.
-|                                 | p5    | p25   | p50   | p75   | p95   | prob_perdida   | prob_superar_spy   | var95   | cvar95   |   mediana_usd |
-|:--------------------------------|:------|:------|:------|:------|:------|:---------------|:-------------------|:--------|:---------|--------------:|
-| ('normal', '1_mes')             | -3.3% | -1.0% | 0.7%  | 2.3%  | 4.8%  | 39.3%          | 50.1%              | 3.3%    | 4.3%     |        100678 |
-| ('normal', '3_meses')           | -4.8% | -0.9% | 2.0%  | 4.9%  | 9.4%  | 32.2%          | 50.6%              | 4.8%    | 6.5%     |        101988 |
-| ('normal', '6_meses')           | -5.7% | -0.0% | 4.1%  | 8.4%  | 14.8% | 25.1%          | 50.7%              | 5.7%    | 8.0%     |        104106 |
-| ('normal', '12_meses')          | -5.7% | 2.3%  | 8.3%  | 14.7% | 24.5% | 17.2%          | 51.1%              | 5.7%    | 8.9%     |        108335 |
-| ('t_student', '1_mes')          | -3.3% | -1.0% | 0.7%  | 2.3%  | 4.8%  | 39.0%          | 50.1%              | 3.3%    | 4.4%     |        100670 |
-| ('t_student', '3_meses')        | -4.9% | -0.8% | 2.0%  | 4.9%  | 9.3%  | 31.8%          | 50.4%              | 4.9%    | 6.6%     |        101981 |
-| ('t_student', '6_meses')        | -5.8% | -0.1% | 4.0%  | 8.3%  | 14.8% | 25.3%          | 50.5%              | 5.8%    | 8.1%     |        104010 |
-| ('t_student', '12_meses')       | -5.7% | 2.3%  | 8.3%  | 14.6% | 24.3% | 17.4%          | 50.6%              | 5.7%    | 9.0%     |        108336 |
-| ('block_bootstrap', '1_mes')    | -3.4% | -0.7% | 0.9%  | 2.3%  | 4.3%  | 35.1%          | 49.1%              | 3.4%    | 4.9%     |        100860 |
-| ('block_bootstrap', '3_meses')  | -4.9% | -0.6% | 2.3%  | 4.9%  | 8.7%  | 29.4%          | 49.7%              | 4.9%    | 7.0%     |        102251 |
-| ('block_bootstrap', '6_meses')  | -5.7% | 0.3%  | 4.3%  | 8.3%  | 14.0% | 23.6%          | 50.4%              | 5.7%    | 8.3%     |        104301 |
-| ('block_bootstrap', '12_meses') | -5.6% | 2.6%  | 8.6%  | 14.5% | 23.2% | 16.4%          | 50.5%              | 5.6%    | 9.2%     |        108568 |
-| ('fhs_garch', '1_mes')          | -3.2% | -0.6% | 0.8%  | 2.1%  | 3.9%  | 34.8%          | 46.0%              | 3.2%    | 4.9%     |        100833 |
-| ('fhs_garch', '3_meses')        | -5.1% | -0.4% | 2.2%  | 4.6%  | 7.9%  | 28.0%          | 45.2%              | 5.1%    | 8.1%     |        102202 |
-| ('fhs_garch', '6_meses')        | -6.4% | 0.4%  | 4.2%  | 7.8%  | 12.8% | 23.2%          | 44.4%              | 6.4%    | 10.7%    |        104237 |
-| ('fhs_garch', '12_meses')       | -7.1% | 2.5%  | 8.4%  | 13.9% | 21.8% | 17.1%          | 43.6%              | 7.1%    | 13.0%    |        108389 |
+|                                 | p5    | p5_ic95_lo   | p5_ic95_hi   | p25   | p50   | p50_ic95_lo   | p50_ic95_hi   | p75   | p95   | prob_perdida   | prob_perdida_ic95_lo   | prob_perdida_ic95_hi   | prob_superar_spy   | var95   | cvar95   |   mediana_usd | vol_portafolio_anual_objetivo   | base_vol                                                          |
+|:--------------------------------|:------|:-------------|:-------------|:------|:------|:--------------|:--------------|:------|:------|:---------------|:-----------------------|:-----------------------|:-------------------|:--------|:---------|--------------:|:--------------------------------|:------------------------------------------------------------------|
+| ('normal', '1_mes')             | -3.3% | -3.3%        | -3.2%        | -1.0% | 0.7%  | 0.7%          | 0.7%          | 2.3%  | 4.8%  | 39.3%          | 38.9%                  | 39.7%                  | 50.1%              | 3.3%    | 4.3%     |        100678 | 8.5%                            | modelo (escalada)                                                 |
+| ('normal', '3_meses')           | -4.8% | -4.9%        | -4.7%        | -0.9% | 2.0%  | 1.9%          | 2.0%          | 4.9%  | 9.4%  | 32.2%          | 31.8%                  | 32.6%                  | 50.6%              | 4.8%    | 6.5%     |        101988 | 8.5%                            | modelo (escalada)                                                 |
+| ('normal', '6_meses')           | -5.7% | -5.8%        | -5.6%        | -0.0% | 4.1%  | 4.0%          | 4.2%          | 8.4%  | 14.8% | 25.1%          | 24.7%                  | 25.5%                  | 50.7%              | 5.7%    | 8.0%     |        104106 | 8.5%                            | modelo (escalada)                                                 |
+| ('normal', '12_meses')          | -5.7% | -5.9%        | -5.6%        | 2.3%  | 8.3%  | 8.2%          | 8.4%          | 14.7% | 24.5% | 17.2%          | 16.9%                  | 17.5%                  | 51.1%              | 5.7%    | 8.9%     |        108335 | 8.5%                            | modelo (escalada)                                                 |
+| ('t_student', '1_mes')          | -3.3% | -3.4%        | -3.3%        | -1.0% | 0.7%  | 0.6%          | 0.7%          | 2.3%  | 4.8%  | 39.0%          | 38.6%                  | 39.4%                  | 50.1%              | 3.3%    | 4.4%     |        100670 | 8.5%                            | modelo (escalada)                                                 |
+| ('t_student', '3_meses')        | -4.9% | -5.0%        | -4.8%        | -0.8% | 2.0%  | 1.9%          | 2.0%          | 4.9%  | 9.3%  | 31.8%          | 31.4%                  | 32.2%                  | 50.4%              | 4.9%    | 6.6%     |        101981 | 8.5%                            | modelo (escalada)                                                 |
+| ('t_student', '6_meses')        | -5.8% | -5.9%        | -5.7%        | -0.1% | 4.0%  | 3.9%          | 4.1%          | 8.3%  | 14.8% | 25.3%          | 24.9%                  | 25.7%                  | 50.5%              | 5.8%    | 8.1%     |        104010 | 8.5%                            | modelo (escalada)                                                 |
+| ('t_student', '12_meses')       | -5.7% | -5.9%        | -5.6%        | 2.3%  | 8.3%  | 8.2%          | 8.4%          | 14.6% | 24.3% | 17.4%          | 17.1%                  | 17.7%                  | 50.6%              | 5.7%    | 9.0%     |        108336 | 8.5%                            | modelo (escalada)                                                 |
+| ('block_bootstrap', '1_mes')    | -3.4% | -3.4%        | -3.3%        | -0.7% | 0.9%  | 0.8%          | 0.9%          | 2.3%  | 4.2%  | 35.0%          | 34.6%                  | 35.4%                  | 49.1%              | 3.4%    | 4.9%     |        100859 | 8.5%                            | modelo (desviaciones escaladas)                                   |
+| ('block_bootstrap', '3_meses')  | -4.9% | -5.0%        | -4.8%        | -0.6% | 2.3%  | 2.2%          | 2.3%          | 4.9%  | 8.7%  | 29.3%          | 28.9%                  | 29.7%                  | 49.7%              | 4.9%    | 6.9%     |        102250 | 8.5%                            | modelo (desviaciones escaladas)                                   |
+| ('block_bootstrap', '6_meses')  | -5.6% | -5.7%        | -5.5%        | 0.3%  | 4.3%  | 4.2%          | 4.4%          | 8.3%  | 13.9% | 23.5%          | 23.2%                  | 23.9%                  | 50.4%              | 5.6%    | 8.2%     |        104302 | 8.5%                            | modelo (desviaciones escaladas)                                   |
+| ('block_bootstrap', '12_meses') | -5.5% | -5.7%        | -5.4%        | 2.7%  | 8.6%  | 8.5%          | 8.7%          | 14.4% | 23.2% | 16.3%          | 16.0%                  | 16.6%                  | 50.6%              | 5.5%    | 9.1%     |        108570 | 8.5%                            | modelo (desviaciones escaladas)                                   |
+| ('fhs_garch', '1_mes')          | -3.3% | -3.4%        | -3.3%        | -0.7% | 0.8%  | 0.8%          | 0.9%          | 2.2%  | 4.0%  | 35.2%          | 34.8%                  | 35.6%                  | 46.0%              | 3.3%    | 5.1%     |        100837 | 8.5%                            | modelo incondicional (condicional arranca en sigma_next escalada) |
+| ('fhs_garch', '3_meses')        | -5.3% | -5.4%        | -5.2%        | -0.5% | 2.2%  | 2.2%          | 2.2%          | 4.7%  | 8.1%  | 28.6%          | 28.2%                  | 29.0%                  | 45.1%              | 5.3%    | 8.4%     |        102203 | 8.5%                            | modelo incondicional (condicional arranca en sigma_next escalada) |
+| ('fhs_garch', '6_meses')        | -6.7% | -6.8%        | -6.5%        | 0.2%  | 4.2%  | 4.2%          | 4.3%          | 7.9%  | 13.1% | 23.8%          | 23.4%                  | 24.2%                  | 44.4%              | 6.7%    | 11.2%    |        104232 | 8.5%                            | modelo incondicional (condicional arranca en sigma_next escalada) |
+| ('fhs_garch', '12_meses')       | -7.6% | -7.8%        | -7.3%        | 2.3%  | 8.4%  | 8.3%          | 8.5%          | 14.0% | 22.2% | 17.8%          | 17.5%                  | 18.2%                  | 43.5%              | 7.6%    | 13.6%    |        108369 | 8.5%                            | modelo incondicional (condicional arranca en sigma_next escalada) |
+IC95 MC = incertidumbre de simulación con 50,000 trayectorias (binomial para prob. de pérdida, estadístico de orden para p5/mediana), no incertidumbre del modelo. Base de vol por método en `base_vol`: desde Fase 0 v3 los cuatro métodos comparten mu y vol del portafolio (bootstrap escala desviaciones; FHS escala su vol incondicional y arranca en sigma_next condicional escalada).
 
 ![Monte Carlo](charts/montecarlo.png)
 
@@ -92,37 +93,37 @@ Escenarios: p5 ≈ pesimista, p50 = base (mediana), p95 ≈ optimista. Son perce
 ![Correlaciones](charts/correlations.png)
 
 ## E. Simulaciones Monte Carlo — método
-Cuatro métodos: normal multivariada, t-Student multivariada (df≈5.1 estimado por kurtosis), block bootstrap pareado (bloques de 10 días) y FHS (residuos estandarizados GARCH(1,1) remuestreados en bloques con volatilidad dinámica, fase 5), todos recentrados al mismo retorno esperado (portafolio y SPY): solo difiere la forma/dinámica, no la media. La t, el bootstrap y FHS capturan colas y clustering que la normal ignora; compara sus p5 y prob. de pérdida.
+Cuatro métodos: normal multivariada, t-Student multivariada (df≈5.1 estimado por kurtosis), block bootstrap pareado (bloques de 10 días) y FHS (residuos estandarizados GARCH(1,1) remuestreados en bloques con volatilidad dinámica, fase 5), todos recentrados al mismo retorno esperado (portafolio y SPY) y —Fase 0 v3— a la misma volatilidad del portafolio (la del modelo; antes bootstrap/FHS usaban la vol histórica y la comparación entre métodos se confundía con diferencia de vol): solo difiere la forma/dinámica, no la media ni la vol incondicional. La t, el bootstrap y FHS capturan colas y clustering que la normal ignora; compara sus p5 y prob. de pérdida.
 
 ## F. Validación de modelos (walk-forward fuera de muestra)
 
-### etf_clean_rolling (rebalanceo mensual, costos 10 bps por rotación)
-|                     | cagr   | vol   |   sharpe |   sortino | max_drawdown   |   calmar | rotacion_mensual_media   | estabilidad_pesos   |   sharpe_diff_vs_ew |   ic95_lo |   ic95_hi |
-|:--------------------|:-------|:------|---------:|----------:|:---------------|---------:|:-------------------------|:--------------------|--------------------:|----------:|----------:|
-| min_varianza        | 3.4%   | 3.8%  |     0.42 |      0.58 | -11.0%         |     0.31 | 1.3%                     | 0.98                |               -0.18 |     -0.53 |      0.19 |
-| max_sharpe          | 5.2%   | 5.8%  |     0.6  |      0.83 | -10.4%         |     0.5  | 8.6%                     | 0.92                |               -0    |     -0.39 |      0.38 |
-| risk_parity         | 5.1%   | 5.7%  |     0.59 |      0.8  | -12.5%         |     0.41 | 3.3%                     | 0.96                |               -0.01 |     -0.29 |      0.23 |
-| hrp                 | 4.0%   | 5.1%  |     0.43 |      0.59 | -12.1%         |     0.33 | 0.8%                     | 0.99                |               -0.16 |     -0.38 |      0.05 |
-| max_diversificacion | 4.5%   | 5.1%  |     0.52 |      0.73 | -13.7%         |     0.33 | 1.4%                     | 0.98                |               -0.07 |     -0.38 |      0.23 |
-| equal_weight        | 7.7%   | 10.2% |     0.6  |      0.82 | -22.7%         |     0.34 | 0.5%                     | 0.99                |                0    |      0    |      0    |
-| perfil_conservador  | 5.0%   | 6.1%  |     0.52 |      0.71 | -15.1%         |     0.33 | 2.5%                     | 0.97                |               -0.07 |     -0.35 |      0.21 |
-| perfil_moderado     | 6.3%   | 8.3%  |     0.56 |      0.76 | -16.8%         |     0.37 | 3.9%                     | 0.95                |               -0.04 |     -0.29 |      0.2  |
-| perfil_agresivo     | 7.8%   | 10.7% |     0.59 |      0.8  | -21.6%         |     0.36 | 6.1%                     | 0.93                |               -0.01 |     -0.22 |      0.18 |
-| SPY_buy_hold        | 14.0%  | 16.9% |     0.76 |      1.06 | -33.7%         |     0.42 | —                        | —                   |                0.16 |     -0.04 |      0.35 |
+### etf_clean_rolling (rebalanceo mensual, costos 10 bps sobre nocional Σ|Δw|; turnover = UNA VÍA (1/2)Σ|Δw| mensual ×12)
+|                     | cagr   | vol   |   sharpe |   sortino | max_drawdown   |   calmar | rotacion_mensual_media   |   estabilidad_pesos |   sharpe_diff_vs_ew |   ic95_lo |   ic95_hi |
+|:--------------------|:-------|:------|---------:|----------:|:---------------|---------:|:-------------------------|--------------------:|--------------------:|----------:|----------:|
+| min_varianza        | 3.4%   | 3.8%  | 0.415606 |  0.580164 | -11.0%         | 0.307181 | 1.3%                     |            0.984095 |               -0.18 |     -0.53 |      0.19 |
+| max_sharpe          | 5.2%   | 5.8%  | 0.595187 |  0.828976 | -10.4%         | 0.502954 | 8.6%                     |            0.915152 |                0    |     -0.39 |      0.38 |
+| risk_parity         | 5.1%   | 5.7%  | 0.590363 |  0.806173 | -12.5%         | 0.410265 | 3.2%                     |            0.962649 |               -0    |     -0.28 |      0.24 |
+| hrp                 | 4.0%   | 5.1%  | 0.432515 |  0.592171 | -12.1%         | 0.328705 | 0.8%                     |            0.986438 |               -0.16 |     -0.38 |      0.05 |
+| max_diversificacion | 4.5%   | 5.1%  | 0.524107 |  0.726147 | -13.7%         | 0.327166 | 1.4%                     |            0.98032  |               -0.07 |     -0.38 |      0.23 |
+| equal_weight        | 7.7%   | 10.2% | 0.595158 |  0.818916 | -22.7%         | 0.338132 | 0.5%                     |            0.985933 |                0    |      0    |      0    |
+| perfil_conservador  | 5.0%   | 6.1%  | 0.524606 |  0.714543 | -15.1%         | 0.328721 | 2.5%                     |            0.970216 |               -0.07 |     -0.35 |      0.21 |
+| perfil_moderado     | 6.3%   | 8.3%  | 0.556729 |  0.759897 | -16.8%         | 0.374781 | 3.9%                     |            0.954547 |               -0.04 |     -0.29 |      0.2  |
+| perfil_agresivo     | 7.8%   | 10.7% | 0.586647 |  0.80409  | -21.6%         | 0.36179  | 6.1%                     |            0.933937 |               -0.01 |     -0.22 |      0.18 |
+| SPY_buy_hold        | 14.0%  | 16.9% | 0.756182 |  1.06242  | -33.7%         | 0.416396 | —                        |          nan        |                0.16 |     -0.04 |      0.35 |
 
-### etf_clean_expanding (rebalanceo mensual, costos 10 bps por rotación)
-|                     | cagr   | vol   |   sharpe |   sortino | max_drawdown   |   calmar | rotacion_mensual_media   | estabilidad_pesos   |   sharpe_diff_vs_ew |   ic95_lo |   ic95_hi |
-|:--------------------|:-------|:------|---------:|----------:|:---------------|---------:|:-------------------------|:--------------------|--------------------:|----------:|----------:|
-| min_varianza        | 3.3%   | 3.9%  |     0.38 |      0.53 | -10.8%         |     0.3  | 0.6%                     | 0.99                |               -0.22 |     -0.62 |      0.17 |
-| max_sharpe          | 5.1%   | 5.7%  |     0.57 |      0.8  | -11.2%         |     0.45 | 8.0%                     | 0.92                |               -0.02 |     -0.44 |      0.35 |
-| risk_parity         | 4.1%   | 5.2%  |     0.45 |      0.61 | -13.3%         |     0.31 | 2.0%                     | 0.97                |               -0.15 |     -0.44 |      0.11 |
-| hrp                 | 4.6%   | 5.4%  |     0.52 |      0.72 | -12.3%         |     0.38 | 0.5%                     | 0.99                |               -0.08 |     -0.26 |      0.11 |
-| max_diversificacion | 4.4%   | 5.2%  |     0.5  |      0.69 | -14.3%         |     0.31 | 0.7%                     | 0.99                |               -0.1  |     -0.41 |      0.22 |
-| equal_weight        | 7.7%   | 10.2% |     0.6  |      0.82 | -22.7%         |     0.34 | 0.5%                     | 0.99                |                0    |      0    |      0    |
-| perfil_conservador  | 5.0%   | 6.1%  |     0.53 |      0.73 | -15.5%         |     0.32 | 1.8%                     | 0.98                |               -0.06 |     -0.37 |      0.24 |
-| perfil_moderado     | 6.5%   | 8.1%  |     0.6  |      0.82 | -16.9%         |     0.39 | 2.8%                     | 0.97                |                0    |     -0.23 |      0.24 |
-| perfil_agresivo     | 7.6%   | 10.3% |     0.59 |      0.81 | -22.5%         |     0.34 | 4.6%                     | 0.95                |               -0.01 |     -0.17 |      0.15 |
-| SPY_buy_hold        | 14.0%  | 16.9% |     0.76 |      1.06 | -33.7%         |     0.42 | —                        | —                   |                0.16 |     -0.04 |      0.35 |
+### etf_clean_expanding (rebalanceo mensual, costos 10 bps sobre nocional Σ|Δw|; turnover = UNA VÍA (1/2)Σ|Δw| mensual ×12)
+|                     | cagr   | vol   |   sharpe |   sortino | max_drawdown   |   calmar | rotacion_mensual_media   |   estabilidad_pesos |   sharpe_diff_vs_ew |   ic95_lo |   ic95_hi |
+|:--------------------|:-------|:------|---------:|----------:|:---------------|---------:|:-------------------------|--------------------:|--------------------:|----------:|----------:|
+| min_varianza        | 3.3%   | 3.9%  | 0.378932 |  0.528697 | -10.8%         | 0.303872 | 0.6%                     |            0.990272 |               -0.22 |     -0.62 |      0.17 |
+| max_sharpe          | 5.1%   | 5.7%  | 0.572936 |  0.800784 | -11.2%         | 0.452077 | 8.0%                     |            0.920241 |               -0.02 |     -0.44 |      0.35 |
+| risk_parity         | 4.1%   | 5.2%  | 0.446165 |  0.606919 | -13.3%         | 0.308803 | 2.3%                     |            0.97198  |               -0.15 |     -0.44 |      0.11 |
+| hrp                 | 4.6%   | 5.4%  | 0.519276 |  0.715681 | -12.3%         | 0.375248 | 0.5%                     |            0.988313 |               -0.08 |     -0.26 |      0.11 |
+| max_diversificacion | 4.4%   | 5.2%  | 0.497429 |  0.687651 | -14.3%         | 0.305565 | 0.7%                     |            0.98611  |               -0.1  |     -0.41 |      0.22 |
+| equal_weight        | 7.7%   | 10.2% | 0.595158 |  0.818916 | -22.7%         | 0.338132 | 0.5%                     |            0.985933 |                0    |      0    |      0    |
+| perfil_conservador  | 5.0%   | 6.1%  | 0.532902 |  0.731024 | -15.5%         | 0.323017 | 1.8%                     |            0.977236 |               -0.06 |     -0.37 |      0.24 |
+| perfil_moderado     | 6.5%   | 8.1%  | 0.597524 |  0.823394 | -16.9%         | 0.385295 | 2.8%                     |            0.966099 |                0    |     -0.23 |      0.24 |
+| perfil_agresivo     | 7.6%   | 10.3% | 0.585023 |  0.805125 | -22.5%         | 0.337107 | 4.6%                     |            0.948074 |               -0.01 |     -0.17 |      0.15 |
+| SPY_buy_hold        | 14.0%  | 16.9% | 0.756182 |  1.06242  | -33.7%         | 0.416396 | —                        |          nan        |                0.16 |     -0.04 |      0.35 |
 
 ![Walk-forward](charts/backtest.png)
 
@@ -158,40 +159,40 @@ Score documentado en `src/ranking.py`; categorías por reglas explícitas. No es
 ## I. Validación v2 (fase 5): DSR, costos, VaR, EVT, factores, IC
 Veredictos de ablación v2 completos en `reports/ablation_v2.md`: 1/N sigue ganando en Sharpe en ambos universos y ningún default de complejidad se adoptó sin evidencia OOS (BL/cvxpy/HMM quedan como opciones; cvxpy gamma_turnover=0.02 y NCO son candidatos).
 
-### Deflated Sharpe Ratio (N=35 configuraciones evaluadas, conteo en config.yaml)
-| estrategia          |   sharpe_anual |   sr0_anual |   dsr |   psr_vs_0 |   skew |   kurtosis_exceso |   dsr_n10 |   dsr_n100 |
-|:--------------------|---------------:|------------:|------:|-----------:|-------:|------------------:|----------:|-----------:|
-| min_varianza        |           0.42 |         0.2 |  0.78 |       0.94 |  -0.3  |              5.96 |      0.84 |       0.74 |
-| max_sharpe          |           0.6  |         0.2 |  0.93 |       0.99 |  -0.52 |              9.01 |      0.95 |       0.9  |
-| risk_parity         |           0.59 |         0.2 |  0.92 |       0.98 |  -0.83 |              9.47 |      0.95 |       0.9  |
-| hrp                 |           0.43 |         0.2 |  0.8  |       0.94 |  -0.74 |             10.6  |      0.85 |       0.76 |
-| max_diversificacion |           0.52 |         0.2 |  0.88 |       0.97 |  -0.36 |              5.47 |      0.92 |       0.85 |
-| equal_weight        |           0.6  |         0.2 |  0.92 |       0.99 |  -0.73 |             12.01 |      0.95 |       0.9  |
-| perfil_conservador  |           0.52 |         0.2 |  0.88 |       0.97 |  -0.97 |             13.99 |      0.92 |       0.85 |
-| perfil_moderado     |           0.56 |         0.2 |  0.9  |       0.98 |  -0.76 |             10.65 |      0.93 |       0.88 |
-| perfil_agresivo     |           0.59 |         0.2 |  0.92 |       0.98 |  -0.65 |             10.39 |      0.95 |       0.9  |
-| SPY_buy_hold        |           0.76 |         0.2 |  0.98 |       1    |  -0.31 |             14.2  |      0.99 |       0.97 |
-DSR = prob. de que el Sharpe verdadero supere el máximo esperado por azar tras N ensayos (SR0). <0.95 no es concluyente tras selección múltiple; no corrige sesgo de supervivencia.
+### Deflated Sharpe Ratio honesto (N=195 ensayos del registro de experimentos; legacy N=35 al lado)
+| estrategia          |   sharpe_anual |   sr0_anual |   dsr |   dsr_legacy |   sr0_legacy_anual |   psr_vs_0 |   skew |   kurtosis_exceso |   dsr_n35 |   dsr_n300 |
+|:--------------------|---------------:|------------:|------:|-------------:|-------------------:|-----------:|-------:|------------------:|----------:|-----------:|
+| min_varianza        |           0.42 |        0.54 |  0.32 |         0.78 |                0.2 |       0.94 |  -0.3  |              5.96 |      0.5  |       0.29 |
+| max_sharpe          |           0.6  |        0.54 |  0.58 |         0.93 |                0.2 |       0.99 |  -0.52 |              9.01 |      0.74 |       0.54 |
+| risk_parity         |           0.59 |        0.54 |  0.57 |         0.92 |                0.2 |       0.98 |  -0.83 |              9.49 |      0.74 |       0.54 |
+| hrp                 |           0.43 |        0.54 |  0.35 |         0.8  |                0.2 |       0.94 |  -0.74 |             10.6  |      0.52 |       0.31 |
+| max_diversificacion |           0.52 |        0.54 |  0.48 |         0.88 |                0.2 |       0.97 |  -0.36 |              5.47 |      0.65 |       0.44 |
+| equal_weight        |           0.6  |        0.54 |  0.58 |         0.92 |                0.2 |       0.99 |  -0.73 |             12.01 |      0.74 |       0.54 |
+| perfil_conservador  |           0.52 |        0.54 |  0.48 |         0.88 |                0.2 |       0.97 |  -0.97 |             13.99 |      0.65 |       0.44 |
+| perfil_moderado     |           0.56 |        0.54 |  0.53 |         0.9  |                0.2 |       0.98 |  -0.76 |             10.65 |      0.7  |       0.49 |
+| perfil_agresivo     |           0.59 |        0.54 |  0.57 |         0.92 |                0.2 |       0.98 |  -0.65 |             10.39 |      0.73 |       0.53 |
+| SPY_buy_hold        |           0.76 |        0.54 |  0.79 |         0.98 |                0.2 |       1    |  -0.31 |             14.2  |      0.89 |       0.76 |
+Corrección Fase 0 v3: el N=35 anterior era de memoria y omitía sleeves, ventana expanding, PR B CAPM y rejillas completas; V venía de otra población. Ahora N y V salen de `reports/experiment_registry.jsonl` (configuraciones distintas evaluadas OOS; cota inferior: la exploración pre-registro no está). `dsr_legacy` reproduce el número anterior para comparar antes/después. DSR = prob. de que el Sharpe verdadero supere el máximo esperado por azar tras N ensayos (SR0). <0.95 no es concluyente tras selección múltiple; no corrige sesgo de supervivencia. Con el conteo honesto ningún DSR llega a 0.95 en ningún universo: la evidencia ajustada por selección es más débil de lo publicado antes.
 
-### Turnover anualizado y costo breakeven vs 1/N (bps/nocional)
+### Turnover anualizado UNA VÍA ((1/2)Σ|Δw| mensual ×12) y costo breakeven vs 1/N (bps/nocional Σ|Δw|)
 |                     |   turnover_anual |   pct_sin_operar |   breakeven_bps_vs_ew |   sharpe_bruto |
 |:--------------------|-----------------:|-----------------:|----------------------:|---------------:|
-| min_varianza        |             0.16 |             0.9  |             nan       |       0.423656 |
-| max_sharpe          |             1.03 |             0.46 |               9.98358 |       0.631054 |
-| risk_parity         |             0.4  |             0.89 |               4.43286 |       0.602077 |
+| min_varianza        |             0.16 |             0.9  |             nan       |       0.423981 |
+| max_sharpe          |             1.03 |             0.46 |              10.0081  |       0.63114  |
+| risk_parity         |             0.39 |             0.9  |               6.24191 |       0.604204 |
 | hrp                 |             0.1  |             0.95 |             nan       |       0.436448 |
-| max_diversificacion |             0.16 |             0.9  |            -130.305   |       0.530428 |
-| perfil_conservador  |             0.3  |             0.83 |             -74.0541  |       0.534239 |
-| perfil_moderado     |             0.47 |             0.74 |             -27.6821  |       0.568081 |
-| perfil_agresivo     |             0.73 |             0.6  |               3.16886 |       0.600223 |
-Breakeven negativo = ni a costo cero alcanza a 1/N en Sharpe (requeriría subsidio). Series de pesos OOS por estrategia en `weights_oos/`.
+| max_diversificacion |             0.16 |             0.9  |            -130.323   |       0.530455 |
+| perfil_conservador  |             0.3  |             0.83 |             -74.0546  |       0.534238 |
+| perfil_moderado     |             0.47 |             0.74 |             -27.6825  |       0.56808  |
+| perfil_agresivo     |             0.73 |             0.6  |               3.16843 |       0.600223 |
+Turnover una vía: los valores publicados siempre fueron (1/2)Σ|Δw| anual, aunque la ablación v2 los declaraba Σ|Δw| (corrección de etiqueta Fase 0 v3, valores sin cambio; Σ|Δw| anual = 2× turnover). Breakeven negativo = ni a costo cero alcanza a 1/N en Sharpe (requeriría subsidio). Series de pesos OOS por estrategia en `weights_oos/`.
 
 ### IC95 ΔSharpe vs 1/N: bootstrap estacionario (Politis-Romano)
 | estrategia          |   sharpe_diff_vs_ew |   ic95_lo_stat |   ic95_hi_stat |   p_valor_stat |
 |:--------------------|--------------------:|---------------:|---------------:|---------------:|
 | min_varianza        |               -0.18 |          -0.54 |           0.16 |           0.28 |
-| max_sharpe          |               -0    |          -0.41 |           0.38 |           0.95 |
-| risk_parity         |               -0.01 |          -0.28 |           0.23 |           0.89 |
+| max_sharpe          |                0    |          -0.41 |           0.38 |           0.95 |
+| risk_parity         |               -0    |          -0.28 |           0.23 |           0.91 |
 | hrp                 |               -0.16 |          -0.37 |           0.04 |           0.1  |
 | max_diversificacion |               -0.07 |          -0.39 |           0.23 |           0.61 |
 | equal_weight        |                0    |           0    |           0    |           1    |
@@ -228,9 +229,9 @@ Shares de varianza firmados (beta·Cov(f,r_p)/Var(r_p)); suman R², residuo idio
 |:--------------|------------:|------------:|------------:|----------------------:|
 | muestral      |     5013.13 |           0 |        0.26 |                  0.16 |
 | ledoit_wolf   |      628.07 |           0 |        0.25 |                  0.16 |
-| ewma          |    15329    |           0 |        0.31 |                  0.16 |
-| mp_denoised   |     1868.66 |           0 |        0.25 |                  0.16 |
-| ewma_denoised |     3644.95 |           0 |        0.31 |                  0.16 |
+| ewma          |    15328.3  |           0 |        0.31 |                  0.16 |
+| mp_denoised   |     1868.68 |           0 |        0.25 |                  0.16 |
+| ewma_denoised |     3645.01 |           0 |        0.31 |                  0.16 |
 
 Jarque-Bera rechaza normalidad en 18/18 activos (p<0.05): las colas pesadas son la norma, de ahí t-Student y bootstrap. Tabla EDA completa en `eda.csv`.
 

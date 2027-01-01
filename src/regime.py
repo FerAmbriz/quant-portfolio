@@ -139,7 +139,10 @@ def filtered_regime_probs(feats: pd.DataFrame, cfg: dict,
         if hmm is None or i - fit_i >= refit:
             fit_mu, fit_sd = train.mean(), train.std().replace(0, 1.0)
             X_fit = ((train - fit_mu) / fit_sd).values
-            hmm = GaussianHMM(k=k_states, seed=cfg["seed"]).fit(X_fit, init=hmm)
+            hmm = GaussianHMM(k=k_states, seed=cfg["seed"],
+                              var_floor_rel=float(tcfg.get(
+                                  "hmm_var_floor_rel", 1e-4))).fit(
+                                  X_fit, init=hmm)
             fit_i = i
         X = ((train - fit_mu) / fit_sd).values
         order = np.argsort(hmm.mu[:, vol_col])

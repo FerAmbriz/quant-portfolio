@@ -10,9 +10,13 @@ rebalanceo (para costo breakeven vs 1/N), Deflated Sharpe Ratio
 (Politis-Romano) como contraste del block bootstrap pareado v1."""
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+_log = logging.getLogger(__name__)
 
 from .covariance import estimate_cov, estimate_mu
 from .optimize import OPTIMIZERS, utility
@@ -130,6 +134,7 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
     weights_hist = {s: [] for s in strategies}
     # holdings normalizados al inicio de cada segmento; derivan con precios
     holdings = {s: np.zeros(len(tickers)) for s in strategies}
+    fallos: dict[str, dict] = {}  # estrategia -> {fecha, motivo} (Fase 0)
     for i, date in enumerate(rebalance_dates):
         end = rets.index.get_loc(date)
         start = max(0, end - 3 * TD) if window == "rolling" else 0
@@ -151,8 +156,38 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
             h = holdings[s]
             w_drift = h / h.sum() if h.sum() > 0 else np.zeros(len(tickers))
             params = (strategy_params or {}).get(s, {})
-            w = _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train,
-                                  w_drift, params, cov_regime=cov_regime)
+            if s in fallos:  # fallida antes: NaN explícito, sin reintentar
+                traded_hist[s].append((date, np.nan))
+                opero_hist[s].append(False)
+                turnover[s].append(np.nan)
+                weights_hist[s].append(pd.Series(
+                    np.nan, index=tickers, name=date))
+                nan_seg = pd.Series(np.nan, index=seg.index)
+                daily[s] = pd.concat([daily[s], nan_seg])
+                daily_gross[s] = pd.concat([daily_gross[s], nan_seg])
+                continue
+            try:
+                w = _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train,
+                                      w_drift, params, cov_regime=cov_regime)
+                w = np.asarray(w, dtype=float)
+                if not np.isfinite(w).all() or w.sum() <= 0:
+                    raise RuntimeError("pesos no finitos o suma <= 0")
+            except Exception as e:  # noqa: BLE001 - registrado, no silencioso
+                motivo = f"{type(e).__name__}: {e}"
+                fallos[s] = {"fecha": str(pd.Timestamp(date).date()),
+                             "motivo": motivo}
+                _log.warning("Estrategia %s falló en %s: %s (queda NaN, "
+                             "el resto de la corrida sigue)", s, date, motivo)
+                traded_hist[s].append((date, np.nan))
+                opero_hist[s].append(False)
+                turnover[s].append(np.nan)
+                weights_hist[s].append(pd.Series(
+                    np.nan, index=tickers, name=date))
+                nan_seg = pd.Series(np.nan, index=seg.index)
+                daily[s] = pd.concat([daily[s], nan_seg])
+                daily_gross[s] = pd.concat([daily_gross[s], nan_seg])
+                holdings[s] = np.zeros(len(tickers))
+                continue
             # no-trade zone (fase 5): desviacion maxima pequena -> no operar
             opero = True
             if (no_trade_tau > 0 and h.sum() > 0
@@ -162,7 +197,7 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
             traded = float(np.abs(w - w_drift).sum())   # nocional operado
             traded_hist[s].append((date, traded))
             opero_hist[s].append(opero)
-            turnover[s].append(traded / 2)              # rotación (una vía)
+            turnover[s].append(traded / 2)  # UNA VÍA: (1/2)Σ|Δw| (ver doc)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))
             # deriva: holdings evolucionan con retornos diarios del segmento
             growth = np.cumprod(1 + seg.values, axis=0)          # (días, activos)
@@ -182,7 +217,8 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
     return {"daily": daily, "daily_gross": daily_gross,
             "turnover": turnover, "weights": weights_hist,
             "traded": {s: pd.Series(dict(v)) for s, v in traded_hist.items()},
-            "opero": opero_hist, "no_trade_tau": no_trade_tau}
+            "opero": opero_hist, "no_trade_tau": no_trade_tau,
+            "fallos": fallos}
 
 
 def sharpe_diff_ci(daily: dict[str, pd.Series], rf, cfg: dict,
@@ -194,7 +230,10 @@ def sharpe_diff_ci(daily: dict[str, pd.Series], rf, cfg: dict,
     correlación entre ambas. Exceso sobre rf diario. Semilla del config."""
     if base not in daily:
         return pd.DataFrame()
-    df = pd.DataFrame(daily).dropna()
+    df = pd.DataFrame({k: v for k, v in daily.items()
+                       if v.notna().sum() > 20}).dropna()
+    if base not in df.columns or len(df) < 20:
+        return pd.DataFrame()
     excess = {c: _excess_returns(df[c], rf).values for c in df.columns}
     T = len(df)
     rng = np.random.default_rng(cfg["seed"])
@@ -223,9 +262,16 @@ def summarize_backtest(bt: dict, benchmarks: dict[str, pd.Series],
                        rf, cfg: dict | None = None) -> pd.DataFrame:
     rows = {}
     for s, r in bt["daily"].items():
+        fallo = (bt.get("fallos") or {}).get(s)
+        if fallo:  # fila NaN + motivo: nunca métricas de una serie truncada
+            rows[s] = {"estado": "fallida", "fallo_fecha": fallo["fecha"],
+                       "fallo_motivo": fallo["motivo"],
+                       "n_rebalanceos": len(bt["turnover"][s])}
+            continue
         m = perf_metrics(r, rf)
+        m["estado"] = "ok"
         m["rotacion_mensual_media"] = float(np.mean(bt["turnover"][s]))
-        # fase 5: turnover anualizado (una via) y frecuencia de operacion
+        # turnover anualizado UNA VÍA = media mensual de (1/2)Σ|Δw| * 12
         m["turnover_anual"] = m["rotacion_mensual_media"] * 12
         m["n_rebalanceos"] = len(bt["turnover"][s])
         if bt.get("opero", {}).get(s):
@@ -307,23 +353,47 @@ def deflated_sharpe_ratio(excess_daily, n_trials: int,
 
 
 def dsr_table(daily: dict[str, pd.Series], rf, cfg: dict) -> pd.DataFrame:
-    """DSR por estrategia: V = varianza entre Sharpe diarios del conjunto
-    evaluado que se pasa; N = validation.dsr_trials (conteo documentado
-    en config). Incluye sensibilidad a N."""
+    """DSR por estrategia con N y V del REGISTRO de experimentos
+    (Fase 0 v3): N = configuraciones distintas evaluadas OOS
+    (reports/experiment_registry.jsonl, ver src/registry.py), V =
+    varianza de los Sharpe de esos ensayos. Columnas legacy reproducen
+    el cálculo anterior (N=35 de memoria, V de la tabla final) para
+    mostrar antes/después sin reescribir la historia. Si el registro no
+    existe, cae al conteo de config etiquetado dsr_fuente=
+    fallback_config. Sensibilidad dsr_n* usa la V honesta.
+    Nota: DSR se reporta por estrategia como diagnóstico; el uso
+    estricto de Bailey-López de Prado es sobre el máximo seleccionado,
+    y no corrige sesgo de supervivencia (auditoría §3.4)."""
+    from .registry import dsr_inputs
     vcfg = cfg.get("validation", {}) or {}
     excess = {k: _excess_returns(v.dropna(), rf) for k, v in daily.items()
               if len(v.dropna()) > 20}
     srs = {k: float(e.mean() / e.std(ddof=1)) for k, e in excess.items()
            if e.std(ddof=1) > 0}
-    var_trials = float(np.var(list(srs.values()), ddof=1)) \
+    var_legacy = float(np.var(list(srs.values()), ddof=1)) \
         if len(srs) > 1 else None
+    n_legacy = int(vcfg.get("dsr_legacy_trials",
+                            vcfg.get("dsr_trials", 35)))
+    reg = dsr_inputs(cfg)
+    if reg:
+        n_honesto, var_honesta, fuente = (reg["n_trials"],
+                                          reg["var_sharpe_diaria"],
+                                          "registro")
+    else:
+        n_honesto, var_honesta, fuente = n_legacy, var_legacy, \
+            "fallback_config_sin_registro"
     rows = {}
     for k, e in excess.items():
-        r = deflated_sharpe_ratio(e, int(vcfg.get("dsr_trials", 35)),
-                                  trial_sharpe_var=var_trials)
+        r = deflated_sharpe_ratio(e, n_honesto, trial_sharpe_var=var_honesta)
+        leg = deflated_sharpe_ratio(e, n_legacy, trial_sharpe_var=var_legacy)
+        r["dsr_legacy"] = leg["dsr"]
+        r["sr0_legacy_anual"] = leg["sr0_anual"]
+        r["n_trials_legacy"] = n_legacy
+        r["var_sharpe_legacy_diaria"] = var_legacy
+        r["dsr_fuente"] = fuente
         for n_sens in vcfg.get("dsr_trials_sensibilidad", []):
             r[f"dsr_n{int(n_sens)}"] = deflated_sharpe_ratio(
-                e, int(n_sens), trial_sharpe_var=var_trials)["dsr"]
+                e, int(n_sens), trial_sharpe_var=var_honesta)["dsr"]
         rows[k] = r
     return pd.DataFrame(rows).T
 
@@ -354,7 +424,10 @@ def sharpe_diff_ci_stationary(daily: dict[str, pd.Series], rf, cfg: dict,
     vcfg = cfg.get("validation", {}) or {}
     n_boot = int(vcfg.get("bootstrap_reps", 2000))
     mean_block = float(vcfg.get("stationary_mean_block", 21))
-    df = pd.DataFrame(daily).dropna()
+    df = pd.DataFrame({k: v for k, v in daily.items()
+                       if v.notna().sum() > 20}).dropna()
+    if base not in df.columns or len(df) < 20:
+        return pd.DataFrame()
     excess = {c: _excess_returns(df[c], rf).values for c in df.columns}
     T = len(df)
     rng = np.random.default_rng(cfg["seed"] + 5)  # semilla distinta, fija

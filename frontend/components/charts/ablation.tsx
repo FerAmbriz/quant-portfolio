@@ -196,7 +196,7 @@ export function TurnoverScatter({
     setTip({
       x: px, y: py, title: `${p.label} · ${etapaLabel(p.etapa)}`,
       rows: [
-        { label: "Turnover anual", value: fmtNum(p.x, 3), color: strategyColor(p.estrategia) },
+        { label: "Turnover anual (una vía)", value: fmtNum(p.x, 3), color: strategyColor(p.estrategia) },
         { label: "Sharpe OOS", value: fmtNum(p.sharpe, 3) },
         { label: "Max drawdown", value: fmtPct(p.maxdd, 1) },
       ],
@@ -207,7 +207,7 @@ export function TurnoverScatter({
     <ChartFrame
       title="Eficiencia operativa: turnover anual vs desempeño OOS"
       subtitle="Cada punto es una estrategia en una etapa de ablación. Abajo-izquierda rota poco; las flechas muestran el salto al adoptar no-trade τ=5% y el candidato cvxpy γ=0,02."
-      footnote="Turnover anualizado = Σ|Δw| mensual × 12, con deriva de pesos entre rebalanceos y costos 5+5 bps por operación."
+      footnote="Turnover anualizado UNA VÍA = media mensual de (1/2)Σ|Δw| × 12 (corrección Fase 0: los valores siempre fueron una vía, la mitad de Σ|Δw| anual; costos 5+5 bps sobre el nocional Σ|Δw|)."
       controls={
         <Segmented ariaLabel="Eje vertical" value={yMode} onChange={setYMode}
           options={[{ value: "sharpe", label: "Sharpe OOS" }, { value: "maxdd", label: "Max drawdown" }]} />
@@ -225,7 +225,7 @@ export function TurnoverScatter({
               </text>
             ))}
             <line x1={0} x2={iw} y1={ih} y2={ih} stroke={C.hairline} />
-            <text className="axis-label" x={iw} y={ih + 36} textAnchor="end">Turnover anual (× capital / año)</text>
+            <text className="axis-label" x={iw} y={ih + 36} textAnchor="end">Turnover anual una vía (× capital / año)</text>
             {connectors.map((c, i) => (
               <g key={i}>
                 <line x1={x(c.from.x)} y1={y(yVal(c.from))} x2={x(c.to.x)} y2={y(yVal(c.to))}

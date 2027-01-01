@@ -77,3 +77,4 @@ print(f"SMOKE OK — {rep.name}: pesos suman 1, MC ordenado, backtests sin NaN, 
 import runpy
 runpy.run_path(str(ROOT / "tests" / "unit_correcciones.py"), run_name="__main__")
 runpy.run_path(str(ROOT / "tests" / "unit_v2.py"), run_name="__main__")
+runpy.run_path(str(ROOT / "tests" / "unit_fase0.py"), run_name="__main__")
