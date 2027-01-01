@@ -6,7 +6,7 @@ universos (índice común completo), walk-forward rodante mensual con
 costos, IC95 block bootstrap pareado vs 1/N, semilla de config.
 Ningún default cambia sin evidencia OOS; este script solo mide.
 
-Uso: .venv/bin/python scripts/ablation_v2.py --phase 1|2
+Uso: .venv/bin/python scripts/ablation_v2.py --phase 1|2|3|4|5
 Escribe reports/ablation_phase<N>.csv e imprime la tabla markdown.
 """
 from __future__ import annotations
@@ -65,6 +65,8 @@ def tabla(bt, bench, rf, cfg, etapa):
                                and pd.notna(r["rotacion_mensual_media"])
                                else np.nan),
             "pos_gt_1pct_ultimo": pos,
+            "pct_rebalanceos_sin_operar": r.get(
+                "pct_rebalanceos_sin_operar", np.nan),
             "ic95_lo": r.get("ic95_lo"), "ic95_hi": r.get("ic95_hi"),
         })
     return pd.DataFrame(rows)
@@ -100,7 +102,7 @@ def correr(cfg, returns, rf, mode, etapa, **kwargs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phase", type=int, required=True, choices=[1, 2, 3, 4])
+    ap.add_argument("--phase", type=int, required=True, choices=[1, 2, 3, 4, 5])
     args = ap.parse_args()
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     returns, rf, metas = cargar_alineado(cfg)
@@ -186,6 +188,111 @@ def main():
                       f"{ci.loc['cand','ic95_hi']:.3f}] "
                       f"SHY max={max(shy):.3f} medio={np.mean(shy):.3f}",
                       file=sys.stderr)
+    elif args.phase == 5:
+        # Validacion/riesgo/MC/ranking. No-trade: rejilla y criterio
+        # PREDECLARADOS en config validation.* antes de correr.
+        import json as _json
+        from src.backtest import (breakeven_cost_bps, dsr_table,
+                                  sharpe_diff_ci_stationary)
+        from src.covariance import estimate_cov, estimate_mu
+        from src.montecarlo import simulate
+        from src.optimize import portfolio_stats, utility
+        from src.ranking import ranking_ic
+        from src.risk import (evt_pot_gpd, factor_attribution,
+                              factor_returns, var_backtest)
+        resumen = {"corte": metas["combined"]["as_of"],
+                   "dsr_trials": cfg["validation"]["dsr_trials"],
+                   "universos": {}}
+        rf_last = float(rf.iloc[-1]) if isinstance(rf, pd.Series) else rf
+        for mode in ("etf_clean", "combined"):
+            tickers = universe_tickers(cfg, mode)
+            bt, df = correr(cfg, returns, rf, mode, f"fase5_{mode}")
+            oos_start = min(r.index.min() for r in bt["daily"].values()
+                            if len(r))
+            bench = {f"{b}_buy_hold": returns[b].loc[oos_start:].dropna()
+                     for b in cfg["benchmarks"] if b in returns.columns}
+            diarios = {**bt["daily"], **bench}
+            dsr = dsr_table(diarios, rf, cfg)
+            stat = sharpe_diff_ci_stationary(diarios, rf, cfg)
+            be = {s_: breakeven_cost_bps(
+                      bt["daily_gross"][s_], bt["traded"][s_],
+                      bt["daily_gross"]["equal_weight"],
+                      bt["traded"]["equal_weight"], rf, cfg)
+                  for s_ in bt["daily"] if s_ != "equal_weight"}
+            df = df.set_index("estrategia")
+            df["dsr"] = dsr["dsr"]
+            df["sr0_anual"] = dsr["sr0_anual"]
+            df["breakeven_bps_vs_ew"] = pd.Series(
+                {k: v["breakeven_bps_vs_ew"] for k, v in be.items()})
+            df["ic95_lo_stat"] = stat["ic95_lo_stat"]
+            df["ic95_hi_stat"] = stat["ic95_hi_stat"]
+            df["p_valor_stat"] = stat["p_valor_stat"]
+            frames.append(df.reset_index())
+            # no-trade zones tau predeclared sobre moderado + 1/N
+            notrade = {}
+            base_row = df.loc["perfil_moderado"]
+            notrade["tau_0"] = {
+                "sharpe": float(base_row.sharpe), "max_dd": float(base_row.max_dd),
+                "turnover_anual": float(base_row.turnover_anual),
+                "pct_sin_operar": 0.0}
+            for tau in cfg["validation"]["no_trade_taus_ablacion"]:
+                etapa_t = f"fase5_{mode}_notrade{int(round(tau * 100))}pct"
+                _bt_t, df_t = correr(
+                    cfg, returns, rf, mode, etapa_t,
+                    strategies=["perfil_moderado", "equal_weight"],
+                    no_trade_tau=float(tau))
+                frames.append(df_t[df_t.estrategia.isin(
+                    ["perfil_moderado", "equal_weight"])])
+                fila = df_t[df_t.estrategia == "perfil_moderado"].iloc[0]
+                notrade[f"tau_{tau}"] = {
+                    "sharpe": float(fila.sharpe), "cagr": float(fila.cagr),
+                    "vol": float(fila.vol), "max_dd": float(fila.max_dd),
+                    "turnover_anual": float(fila.turnover_anual),
+                    "pct_sin_operar": float(
+                        fila.pct_rebalanceos_sin_operar)}
+            # riesgo: VaR backtest + EVT sobre OOS moderado
+            var_bt = var_backtest(bt["daily"]["perfil_moderado"], cfg)
+            evt_oos = evt_pot_gpd(bt["daily"]["perfil_moderado"], cfg)
+            # foto actual (ventana 5a): factores + FHS vs metodos MC
+            est = returns[tickers].iloc[-5 * 252:].dropna(how="any")
+            cov = estimate_cov(est, cfg)
+            mu = estimate_mu(est, cfg, rf_last, cov=cov)
+            w_mod = utility(mu, cov, tickers, cfg,
+                            cfg["profiles"]["moderado"])
+            port_hist = est @ w_mod
+            stats_mod = portfolio_stats(w_mod, mu, cov, rf_last)
+            factores = factor_attribution(port_hist, factor_returns(est, cfg))
+            mc = simulate(port_hist, est["SPY"],
+                          stats_mod["ret_esperado_anual"],
+                          stats_mod["vol_anual"], cfg,
+                          spy_mu_ann=float(mu["SPY"]))
+            mc12 = mc[mc.horizonte == "12_meses"]
+            _ic_df, ic_res = ranking_ic(returns, tickers, cfg, rf)
+            resumen["universos"][mode] = {
+                "dsr": dsr.reset_index(names="estrategia").to_dict("records"),
+                "stationary_vs_ew": stat.reset_index(
+                    names="estrategia").to_dict("records"),
+                "breakeven_vs_ew": be,
+                "no_trade_moderado": notrade,
+                "var_backtest_oos_moderado": var_bt.to_dict("records"),
+                "evt_oos_moderado": evt_oos,
+                "evt_ventana_actual_moderado": evt_pot_gpd(port_hist, cfg),
+                "factores_moderado_actual": factores,
+                "montecarlo_12m": mc12.to_dict("records"),
+                "mc_fhs_info": mc.attrs.get("fhs"),
+                "ranking_ic": ic_res,
+            }
+            pd.concat(frames, ignore_index=True).to_csv(
+                ROOT / "reports" / "ablation_phase5.csv", index=False)
+            (ROOT / "reports" / "ablation_phase5_resumen.json").write_text(
+                _json.dumps(resumen, indent=1, default=float))
+            print(f"[fase5 {mode}] DSR moderado="
+                  f"{dsr.loc['perfil_moderado','dsr']:.3f} 1/N="
+                  f"{dsr.loc['equal_weight','dsr']:.3f} IC ranking media="
+                  f"{ic_res.get('ic_media', float('nan')):.3f} t="
+                  f"{ic_res.get('t_stat', float('nan')):.2f}",
+                  file=sys.stderr)
+
     else:
         combos = [("anchor8", "ledoit_wolf", "lw_anchor8"),
                   ("black_litterman", "mp_denoised", "bl_mp"),

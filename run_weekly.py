@@ -2,9 +2,12 @@
 """Pipeline semanal: datos -> EDA -> estimación -> optimización -> riesgo
 -> Monte Carlo -> walk-forward -> ranking -> reporte.
 
-v2 fase 1: corre AMBOS universos por defecto (weekly_universes en config):
+v2: corre AMBOS universos por defecto (weekly_universes en config):
 combined en reports/<corte>/ (principal, alimenta latest.json) y etf_clean
-en reports/<corte>/etf_clean/.
+en reports/<corte>/etf_clean/. Fase 5: DSR, bootstrap estacionario,
+breakeven vs 1/N, backtest de VaR Kupiec/Christoffersen, EVT-GPD,
+atribucion por factores, FHS en Monte Carlo, IC/ICIR de ranking y
+series de pesos OOS por estrategia (weights_oos/).
 
 Uso: .venv/bin/python run_weekly.py [--skip-backtest]
      [--universe combined|etf_clean|both] [--out-root RUTA]
@@ -28,7 +31,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from src.backtest import regime_split, summarize_backtest, walk_forward
+from src.backtest import (breakeven_cost_bps, dsr_table, regime_split,
+                          sharpe_diff_ci_stationary, summarize_backtest,
+                          walk_forward)
 from src.covariance import (cov_diagnostics, covariance_matrices, estimate_cov,
                             estimate_mu, pca_factor_decomposition)
 from src.data import daily_returns, etf_tickers, load_universe, universe_tickers
@@ -37,9 +42,11 @@ from src.optimize import OPTIMIZERS, portfolio_stats, utility
 from src.optimize_cvxpy import mean_cvar_cvxpy, nco_cvxpy, robust_cvxpy, utility_cvxpy
 from src.regime import (filtered_regime_probs, probs_at, regime_covariance,
                         regime_features, vol_target_weights)
-from src.ranking import rank_assets
-from src.risk import (risk_contributions, stress_replay, ulcer_index,
-                      var_cvar_historical, var_cvar_parametric)
+from src.ranking import rank_assets, ranking_ic
+from src.risk import (evt_pot_gpd, factor_attribution, factor_returns,
+                      risk_contributions, stress_replay, ulcer_index,
+                      var_backtest, var_cvar_historical,
+                      var_cvar_parametric)
 from src.stats_eda import asset_stats, perf_metrics
 
 plt.rcParams.update({"figure.figsize": (10, 5), "axes.grid": True, "grid.alpha": 0.3})
@@ -175,7 +182,9 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
             "ulcer_index": ulcer_index(port_hist),
             "downside_dev_anual": float(port_hist[port_hist < 0].std() * np.sqrt(252)),
             "tracking_error_vs_spy": float((port_hist - spy_hist).std() * np.sqrt(252)),
-            "beta_vs_spy": float(np.cov(port_hist, spy_hist)[0, 1] / spy_hist.var())}
+            "beta_vs_spy": float(np.cov(port_hist, spy_hist)[0, 1] / spy_hist.var()),
+            # fase 5: EVT POT-GPD sobre la ventana de estimacion (actual)
+            "evt_pot_ventana": evt_pot_gpd(port_hist, cfg)}
     stress = stress_replay(returns_all[tickers].dropna(), w_mod, {
         "COVID_mar_2020": ("2020-02-19", "2020-03-23"),
         "Bear_2022": ("2022-01-03", "2022-10-14"),
@@ -198,9 +207,31 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
     corr_port = est.corrwith(port_hist)
     ranking = rank_assets(eda, mu, est, corr_port)
     ranking.to_csv(out / "ranking.csv")
+    # fase 5: IC/ICIR cross-sectional causal del score (OOS mensual)
+    ic_df, ic_resumen = ranking_ic(returns_all, tickers, cfg, rf_series)
+    ic_df.to_csv(out / "ranking_ic.csv", index=False)
+    # fase 5: atribucion por factores de los perfiles actuales
+    # (descriptiva sobre la ventana de estimacion, no OOS)
+    factores_panel = factor_returns(est, cfg)
+    factor_rows, factor_por_perfil = [], {}
+    for pname in cfg["profiles"]:
+        w_p = profiles[pname]
+        fa = factor_attribution(est @ w_p, factores_panel)
+        factor_por_perfil[pname] = fa
+        for fname, vals in fa["factores"].items():
+            factor_rows.append({"perfil": pname, "factor": fname,
+                                "beta": vals["beta"],
+                                "share_varianza": vals["share_varianza"],
+                                "r2": fa["r2"], "alfa_anual": fa["alfa_anual"]})
+    pd.DataFrame(factor_rows).to_csv(out / "factor_attribution.csv",
+                                     index=False)
 
     # --- Walk-forward por sleeve ---
     bt_summaries, curves = {}, {}
+    bt_principal, bench_principal = None, {}
+    validacion = {"ranking_ic": ic_resumen,
+                  "factores_por_perfil": factor_por_perfil,
+                  "evt_pot_ventana_moderado": risk["evt_pot_ventana"]}
     if not skip_backtest:
         if mode == "combined":
             sleeves = {"combinado": tickers,
@@ -222,6 +253,7 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
                 summ.to_csv(out / f"backtest_{sleeve}_{window}.csv")
                 bt_summaries[f"{sleeve}_{window}"] = summ
                 if sleeve in ("combinado", mode) and window == "rolling":
+                    bt_principal, bench_principal = bt, bench
                     curves = {**bt["daily"], **bench}
                     regime = regime_split(bt["daily"]["max_sharpe"],
                                           returns_all["SPY"],
@@ -229,6 +261,60 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
                     regime.to_csv(out / "regimes_maxsharpe.csv")
                     pd.DataFrame({k: v for k, v in bt["daily"].items()}).to_csv(
                         out / "oos_daily_returns.csv")
+                    # fase 5: serie de pesos OOS por estrategia (CSV)
+                    (out / "weights_oos").mkdir(exist_ok=True)
+                    for sname, wh in bt["weights"].items():
+                        pd.DataFrame(wh).to_csv(
+                            out / "weights_oos" / f"{sname}.csv")
+
+    # --- Validacion fase 5 sobre el sleeve principal (rolling) ---
+    if bt_principal is not None:
+        diarios = {**bt_principal["daily"], **bench_principal}
+        dsr = dsr_table(diarios, rf_series, cfg)
+        dsr.to_csv(out / "dsr.csv")
+        stat_ci = sharpe_diff_ci_stationary(diarios, rf_series, cfg)
+        be = {sname: breakeven_cost_bps(
+                  bt_principal["daily_gross"][sname],
+                  bt_principal["traded"][sname],
+                  bt_principal["daily_gross"]["equal_weight"],
+                  bt_principal["traded"]["equal_weight"], rf_series, cfg)
+              for sname in bt_principal["daily"]
+              if sname != "equal_weight"}
+        var_bt = var_backtest(
+            bt_principal["daily"][f"perfil_{cfg['profile_default']}"], cfg)
+        var_bt.to_csv(out / "var_backtest.csv", index=False)
+        summ_p = bt_summaries[f"{'combinado' if mode == 'combined' else mode}_rolling"]
+        pesos_resumen = {}
+        for sname, wh in bt_principal["weights"].items():
+            wdf = pd.DataFrame(wh)
+            pesos_resumen[sname] = {
+                "n_rebalanceos": int(len(wdf)),
+                "turnover_anual": float(
+                    summ_p.loc[sname, "turnover_anual"]),
+                "pct_rebalanceos_sin_operar": float(
+                    summ_p.loc[sname, "pct_rebalanceos_sin_operar"])
+                if "pct_rebalanceos_sin_operar" in summ_p else 0.0,
+                "pos_gt_1pct_ultimo": int((wdf.iloc[-1] > 0.01).sum()),
+                "pos_gt_1pct_media": float((wdf > 0.01).sum(axis=1).mean()),
+                "peso_max_ultimo": float(wdf.iloc[-1].max()),
+                "estabilidad_pesos": float(
+                    summ_p.loc[sname, "estabilidad_pesos"]),
+            }
+        validacion.update({
+            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "dsr": dsr.reset_index(names="estrategia").to_dict("records"),
+            "stationary_vs_ew": stat_ci.reset_index(
+                names="estrategia").to_dict("records"),
+            "breakeven_vs_ew": be,
+            "var_backtest_oos_moderado": var_bt.to_dict("records"),
+            "evt_oos_moderado": evt_pot_gpd(
+                bt_principal["daily"][f"perfil_{cfg['profile_default']}"],
+                cfg),
+            "pesos_oos_resumen": pesos_resumen,
+            "no_trade_tau": bt_principal.get("no_trade_tau", 0.0),
+        })
+    json.dump(validacion, open(out / "validation.json", "w"), indent=1,
+              default=float)
 
     # --- Gráficos ---
     fig, ax = plt.subplots()
@@ -278,13 +364,17 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes()).hexdigest(),
         "tickers": tickers, "dropped_no_full_history": dropped,
         "mc_df_t": mc.attrs.get("df_t"),
+        "mc_fhs": mc.attrs.get("fhs"),
+        "validation": cfg.get("validation", {}),
+        "ranking_ic": ic_resumen,
     }
     json.dump(run_meta, open(out / "run_meta.json", "w"), indent=1)
 
     from src.report import build_report
     report = build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk,
                           stress, mc, ranking, bt_summaries, eda, diag,
-                          run_meta, dropped, universe_mode=mode)
+                          run_meta, dropped, universe_mode=mode,
+                          validacion=validacion)
     (out / "report.md").write_text(report)
     print(f"OK universo={mode} corte={as_of} reporte={out/'report.md'}")
     print(alloc[alloc.peso > 0.01][["peso", "contrib_riesgo"]].round(4).to_string())

@@ -179,3 +179,44 @@ regime:
   absorption_k_frac: 0.2
   sigma_shrink: 0.5
   safe_asset: SHY
+# --- Validación/riesgo v2 fase 5 -----------------------------------------
+# DSR (Bailey & Lopez de Prado): penaliza el Sharpe por el numero de
+# configuraciones evaluadas en la ablacion v1/v2. Conteo documentado
+# (configuraciones distintas cuyo Sharpe OOS se inspecciono):
+#   v1: 9 optimizadores/perfiles + 2 benchmarks buy&hold = 11
+#   fase 2: 2 combos BL (mp/ewma) x 6 estrategias = 12 nuevas
+#   fase 3: cvxpy gamma {0,0.005,0.02} + robusto + mean-CVaR + NCO
+#           + HRP exento min_weight = 7
+#   fase 4: regimen / vol-target / ambos = 3
+#   fase 5: no-trade tau {2%,5%} = 2
+#   total = 35. Las reglas de timing (familia separada, no seleccion de
+#   portafolio) no entran; sensibilidad con N=100 en el reporte.
+# No-trade zones: rebalancear solo si max|w_derivado - w_objetivo| > tau.
+# Rejilla PREDECLARADA tau en {0, 2%, 5%} sobre perfil_moderado; criterio
+# de adopcion fijado antes de correr: adoptar el menor tau que en AMBOS
+# universos reduzca el turnover anual >=25% sin perder >0.02 de Sharpe
+# ni empeorar MaxDD >1pp vs tau=0. Si ninguno cumple, default tau=0.
+validation:
+  dsr_trials: 35
+  dsr_trials_sensibilidad: [10, 35, 100]
+  bootstrap_reps: 2000
+  block_days: 21               # block bootstrap pareado (v1)
+  stationary_mean_block: 21    # Politis-Romano, longitudes geometricas
+  no_trade_tau: 0.05           # ADOPTADO fase 5: tau=5% cumple el criterio
+                               # predeclared en ambos universos (turnover
+                               # -43%/-53%, Sharpe +0.006/+0.065, MaxDD
+                               # +1.09pp/-0.54pp); tau=2% no llega a -25%
+  no_trade_taus_ablacion: [0.02, 0.05]
+  var_backtest_window: 756     # dias previos para pronostico VaR causal
+  var_levels: [0.95, 0.99]
+  evt_threshold_percentile: 0.95  # umbral POT sobre perdidas diarias
+  evt_level: 0.99
+  factor_proxies:              # regresion de atribucion (descriptiva)
+    mercado_equity: [SPY]
+    duracion_bonos: [IEF, TLT]
+    commodities_energia: [DBC, XLE]
+    defensivos: [XLP, XLU]
+  fhs_method: garch            # garch | ewma (residuos estandarizados)
+  fhs_ewma_lambda: 0.94
+  fhs_block_days: 10
+  ranking_ic_window: 756       # ventana causal del score en cada fin de mes

@@ -3,7 +3,10 @@
 
 Fase 1: universos, cobertura/alineación, topes consolidados sector/clase,
 posición mínima. Fase 2: priors por clase, Black-Litterman, compresión
-tanh, denoising Marchenko-Pastur, EWMA/GARCH híbrido, PCA.
+tanh, denoising Marchenko-Pastur, EWMA/GARCH híbrido, PCA. Fase 3:
+cvxpy/robusto/mean-CVaR/NCO. Fase 4: régimen HMM. Fase 5: DSR, bootstrap
+estacionario, no-trade, Kupiec/Christoffersen, EVT-GPD, factores, FHS,
+IC de ranking.
 Se ejecutan desde tests/smoke.py para que CI los corra en cada PR.
 """
 import sys
@@ -441,6 +444,193 @@ def test_vol_targeting():
     w2 = np.array([0.2, 0.7, 0.1])
     out2, s2 = vol_target_weights(w2, cov, tickers, CFG)
     assert s2 == 1.0 and np.allclose(out2, w2)
+
+
+# --- Fase 5: validación, riesgo EVT/factores, FHS, IC ranking ------------
+
+def test_dsr_decrece_con_ensayos():
+    from src.backtest import deflated_sharpe_ratio
+    rng = np.random.default_rng(31)
+    idx = pd.bdate_range("2016-01-01", periods=2500)
+    exceso = pd.Series(rng.normal(0.00035, 0.008, 2500), index=idx)
+    var_trials = 0.00012  # varianza Sharpe diario entre ensayos
+    d1 = deflated_sharpe_ratio(exceso, 1, trial_sharpe_var=var_trials)
+    d35 = deflated_sharpe_ratio(exceso, 35, trial_sharpe_var=var_trials)
+    d500 = deflated_sharpe_ratio(exceso, 500, trial_sharpe_var=var_trials)
+    assert d1["sr0_anual"] == 0.0
+    assert d1["dsr"] > d35["dsr"] > d500["dsr"]
+    assert d35["sr0_anual"] > 0 and 0 <= d35["dsr"] <= 1
+    # skew/kurtosis reportados; serie con cola izquierda penaliza vs normal
+    cola = exceso.copy(); cola.iloc[::250] -= 0.05
+    assert deflated_sharpe_ratio(cola, 35, trial_sharpe_var=var_trials)["skew"] < 0
+
+
+def test_bootstrap_estacionario_indices_y_ci():
+    from src.backtest import sharpe_diff_ci_stationary, stationary_bootstrap_indices
+    rng = np.random.default_rng(32)
+    idx = stationary_bootstrap_indices(500, 21, 50, rng)
+    assert idx.shape == (50, 500) and idx.min() >= 0 and idx.max() < 500
+    # continuaciones: la mayoria de pasos avanza +1 (wrap) con bloque medio 21
+    pasos = (idx[:, 1:] - idx[:, :-1]) % 500
+    assert (pasos == 1).mean() > 0.85
+    fechas = pd.bdate_range("2018-01-01", periods=1000)
+    base = pd.Series(rng.normal(0.0004, 0.01, 1000), index=fechas)
+    mejor = base + 0.001  # Sharpe claramente mayor
+    ci = sharpe_diff_ci_stationary(
+        {"equal_weight": base, "cand": mejor}, 0.04, CFG)
+    assert ci.loc["cand", "ic95_lo_stat"] > 0
+    assert ci.loc["cand", "p_valor_stat"] < 0.05
+    assert ci.loc["equal_weight", "p_valor_stat"] == 1.0
+
+
+def test_no_trade_reduce_operaciones():
+    from src.backtest import walk_forward
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM"]
+    rets = _retornos_sinteticos(tickers, n=1500, seed=33)
+    strats = ["perfil_moderado", "equal_weight"]
+    bt0 = walk_forward(rets, tickers, CFG, 0.04, strategies=strats,
+                       no_trade_tau=0.0)
+    bt5 = walk_forward(rets, tickers, CFG, 0.04, strategies=strats,
+                       no_trade_tau=0.05)
+    for s in strats:
+        assert sum(bt5["opero"][s]) <= sum(bt0["opero"][s])
+        assert np.mean(bt5["turnover"][s]) <= np.mean(bt0["turnover"][s]) + 1e-12
+    # tau enorme: solo opera el primer rebalanceo
+    bt_big = walk_forward(rets, tickers, CFG, 0.04,
+                          strategies=["equal_weight"], no_trade_tau=0.99)
+    assert sum(bt_big["opero"]["equal_weight"]) == 1
+    # bruto >= neto en acumulado (costos >= 0) y traded registrado
+    assert (1 + bt0["daily_gross"]["perfil_moderado"]).prod() >= \
+        (1 + bt0["daily"]["perfil_moderado"]).prod() - 1e-12
+    assert bt0["traded"]["perfil_moderado"].sum() > 0
+
+
+def test_breakeven_vs_ew():
+    from src.backtest import breakeven_cost_bps
+    rng = np.random.default_rng(34)
+    idx = pd.bdate_range("2018-01-01", periods=1500)
+    base = pd.Series(rng.normal(0.0005, 0.009, 1500), index=idx)
+    # estrategia identica en bruto pero rota mucho mas: breakeven ~0 bps
+    reb = idx[::21]
+    tr_base = pd.Series(0.05, index=reb)
+    tr_alto = pd.Series(0.50, index=reb)
+    r = breakeven_cost_bps(base, tr_alto, base, tr_base, 0.04, CFG)
+    assert abs(r["breakeven_bps_vs_ew"]) < 5
+    # estrategia peor en bruto y con mas rotacion: breakeven negativo
+    peor = base - 0.0002
+    r2 = breakeven_cost_bps(peor, tr_alto, base, tr_base, 0.04, CFG)
+    assert r2["breakeven_bps_vs_ew"] < 0
+
+
+def test_kupiec_christoffersen_conocidos():
+    from src.risk import christoffersen_independence, kupiec_pof
+    # tasa exacta esperada: LR ~ 0, p ~ 1
+    k = kupiec_pof(1000, 50, 0.05)
+    assert k["lr"] < 1e-9 and k["p_valor"] > 0.99
+    # demasiadas excepciones: rechaza
+    k2 = kupiec_pof(1000, 100, 0.05)
+    assert k2["p_valor"] < 0.001
+    # excepciones agrupadas vs repartidas (misma tasa): independencia cae
+    agrupadas = np.zeros(1000, dtype=int); agrupadas[100:150] = 1
+    repartidas = np.zeros(1000, dtype=int); repartidas[::20] = 1
+    ca = christoffersen_independence(agrupadas)
+    cr = christoffersen_independence(repartidas)
+    assert ca["p_independencia"] < 0.001
+    assert cr["lr_independencia"] < ca["lr_independencia"]
+    assert ca["p_exc_tras_exc"] > 0.9
+
+
+def test_var_backtest_causal_y_forma():
+    from src.risk import var_backtest
+    rng = np.random.default_rng(35)
+    idx = pd.bdate_range("2015-01-01", periods=2000)
+    port = pd.Series(rng.normal(0.0004, 0.01, 2000), index=idx)
+    df = var_backtest(port, CFG)
+    assert set(df.metodo) == {"historico", "parametrico_normal"}
+    assert set(df.nivel) == {0.95, 0.99}
+    assert (df.n_pronosticos == 2000 - CFG["validation"]["var_backtest_window"]).all()
+    assert df.tasa_excepciones.between(0, 0.2).all()
+    # truncar el futuro no cambia excepciones pasadas (causalidad)
+    df_trunc = var_backtest(port.iloc[:1500], CFG)
+    fila = df[(df.metodo == "historico") & (df.nivel == 0.95)].iloc[0]
+    fila_t = df_trunc[(df_trunc.metodo == "historico")
+                      & (df_trunc.nivel == 0.95)].iloc[0]
+    assert fila_t.excepciones <= fila.excepciones
+
+
+def test_evt_gpd_recupera_cola():
+    from scipy import stats as _st
+    from src.risk import evt_pot_gpd
+    rng = np.random.default_rng(36)
+    # perdidas: cuerpo normal + cola GPD conocida sobre u=2% (xi=0.25)
+    cuerpo = np.abs(rng.normal(0.002, 0.006, 20000))
+    cola = 0.02 + _st.genpareto.rvs(0.25, scale=0.008, size=1200,
+                                     random_state=36)
+    perdidas = np.concatenate([cuerpo[cuerpo <= 0.02], cola])
+    rng.shuffle(perdidas)
+    port = pd.Series(-perdidas)
+    out = evt_pot_gpd(port, CFG)
+    assert out["n_excedencias"] > 100
+    assert abs(out["xi_forma"] - 0.25) < 0.15
+    assert out["cvar99_evt_1d"] >= out["var99_evt_1d"] > out["umbral_perdida"]
+    assert out["var99_hist_1d"] > 0
+
+
+def test_atribucion_factores_shares_suman_r2():
+    from src.risk import factor_attribution
+    rng = np.random.default_rng(37)
+    idx = pd.bdate_range("2018-01-01", periods=1500)
+    f1 = rng.normal(0.0004, 0.01, 1500)
+    f2 = rng.normal(0.0001, 0.004, 1500) - 0.3 * f1  # cobertura parcial
+    factores = pd.DataFrame({"mercado_equity": f1, "duracion_bonos": f2},
+                            index=idx)
+    port = pd.Series(0.0001 + 0.8 * f1 + 0.5 * f2
+                     + rng.normal(0, 0.002, 1500), index=idx)
+    out = factor_attribution(port, factores)
+    shares = [v["share_varianza"] for k, v in out["factores"].items()
+              if k != "idiosincratico_residuo"]
+    assert abs(sum(shares) - out["r2"]) < 1e-9
+    assert abs(sum(shares) + out["factores"]["idiosincratico_residuo"]
+               ["share_varianza"] - 1) < 1e-9
+    assert abs(out["factores"]["mercado_equity"]["beta"] - 0.8) < 0.05
+    assert out["r2"] > 0.9
+
+
+def test_fhs_recenter_y_vol_dinamica():
+    from src.montecarlo import fhs_daily_paths, fit_garch11
+    rng = np.random.default_rng(38)
+    idx = pd.bdate_range("2018-01-01", periods=1500)
+    # serie con clustering de volatilidad
+    vol = np.where((np.arange(1500) // 200) % 2 == 0, 0.006, 0.02)
+    port = pd.Series(rng.normal(0.001, 1, 1500) * vol, index=idx)  # media alta
+    spy = pd.Series(rng.normal(0.0008, 1, 1500) * vol * 1.2, index=idx)
+    mu_d = np.array([0.08 / 252, 0.09 / 252])
+    draws, info = fhs_daily_paths(port, spy, mu_d, CFG,
+                                  np.random.default_rng(1), 4000, 252)
+    assert draws.shape == (4000, 252, 2)
+    # recentrado al mu del modelo, no a la media historica (~0.1%/dia)
+    assert abs(draws[:, :, 0].mean() - mu_d[0]) < 0.0002
+    assert abs(draws[:, :, 1].mean() - mu_d[1]) < 0.0002
+    f = fit_garch11(port.values)
+    assert f["alpha"] >= 0 and f["beta"] >= 0 and f["sigma_next"] > 0
+    assert info["fhs_metodo"] == "garch"
+
+
+def test_ranking_ic_perfecto_y_causal():
+    from src.ranking import ranking_ic, spearman_ic
+    assert spearman_ic([1, 2, 3, 4, 5, 6], [0.01, 0.02, 0.03, 0.04, 0.05, 0.06]) == 1.0
+    assert spearman_ic([1, 2, 3, 4, 5, 6], [0.06, 0.05, 0.04, 0.03, 0.02, 0.01]) == -1.0
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM", "XLE", "XLU"]
+    rets = _retornos_sinteticos(tickers, n=1800, seed=39)
+    df, resumen = ranking_ic(rets, tickers, CFG, 0.04)
+    assert resumen["n_meses"] == len(df) > 24
+    assert df.ic_spearman.between(-1, 1).all()
+    assert np.isfinite(resumen["icir_anualizado"])
+    # causalidad: extender el futuro no cambia IC pasados
+    df2, _ = ranking_ic(rets.iloc[:1500], tickers, CFG, 0.04)
+    comun = df2.fecha
+    assert np.allclose(df[df.fecha.isin(comun)].ic_spearman.values,
+                       df2.ic_spearman.values)
 
 
 if __name__ == "__main__":
