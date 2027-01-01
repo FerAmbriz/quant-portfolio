@@ -278,8 +278,14 @@ def hrp(mu, cov, tickers, cfg):
             w[c2] *= 1 - alpha
     out = np.zeros(len(tickers))
     out[w.index.values] = w.values
-    # topes consolidados (activo/sector/clase) + posición mínima: la
-    # proyección es identidad si ningún tope muerde y nada se poda
+    # v2 fase 3: HRP EXENTO de min_weight (constraints.hrp_min_weight_exempt,
+    # default true): la ablación fase 1 mostró que podar el polvo <1% de
+    # 46 activos cada mes rompe la jerarquía (Sharpe 0.831->0.437, turnover
+    # 0.522->1.263). HRP es por construcción diversificación en muchas
+    # posiciones pequeñas; los topes consolidados SÍ se aplican. Los
+    # perfiles utility/cvxpy sí quedan sin polvo (aceptación fase 3).
+    if cfg["constraints"].get("hrp_min_weight_exempt", True):
+        return _apply_caps(out / out.sum(), tickers, cfg)
     return _finalize(out, tickers, cfg)
 
 

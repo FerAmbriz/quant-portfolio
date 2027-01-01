@@ -10,6 +10,7 @@ import pandas as pd
 
 from .covariance import estimate_cov, estimate_mu
 from .optimize import OPTIMIZERS, utility
+from .optimize_cvxpy import mean_cvar_cvxpy, nco_cvxpy, robust_cvxpy, utility_cvxpy
 from .stats_eda import _excess_returns, perf_metrics
 
 TD = 252
@@ -24,10 +25,47 @@ def _rf_at(rf, date: pd.Timestamp, fallback: float) -> float:
     return float(rf)
 
 
+def _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train, w_drift,
+                      params):
+    """Despacha una estrategia. w_drift = pesos derivados conocidos antes
+    del rebalanceo (causal): entra como w_prev en penalizaciones cvxpy.
+    Estrategias fase 3: perfil_<p>_cvxpy, robusto_<p>, mean_cvar, nco.
+    Si optimizer.engine=cvxpy, perfil_<p> usa el motor cvxpy."""
+    lam_mod = cfg["profiles"]["moderado"]
+    if s.startswith("perfil_") and s.endswith("_cvxpy"):
+        lam = cfg["profiles"][s.removeprefix("perfil_").removesuffix("_cvxpy")]
+        return utility_cvxpy(mu, cov, tickers, cfg, lam, w_prev=w_drift,
+                             **params)
+    if s.startswith("perfil_"):
+        lam = cfg["profiles"][s.removeprefix("perfil_")]
+        if (cfg.get("optimizer", {}) or {}).get("engine") == "cvxpy":
+            return utility_cvxpy(mu, cov, tickers, cfg, lam,
+                                 w_prev=w_drift, **params)
+        return utility(mu, cov, tickers, cfg, lam)
+    if s.startswith("cvxpy_"):  # alias ablación: moderado cvxpy con params
+        return utility_cvxpy(mu, cov, tickers, cfg, lam_mod,
+                             w_prev=w_drift, **params)
+    if s.startswith("robusto"):
+        lam = cfg["profiles"][s.removeprefix("robusto_")] \
+            if s.startswith("robusto_") else lam_mod
+        return robust_cvxpy(mu, cov, tickers, cfg, lam, w_prev=w_drift,
+                            n_obs=len(train), **params)
+    if s == "mean_cvar":
+        return mean_cvar_cvxpy(mu, cov, tickers, cfg, rf=rf_t,
+                               returns=train, w_prev=w_drift, **params)
+    if s == "nco":
+        return nco_cvxpy(mu, cov, tickers, cfg, w_prev=w_drift, **params)
+    fn = OPTIMIZERS[s]
+    return fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" \
+        else fn(mu, cov, tickers, cfg)
+
+
 def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
                  rf, window: str = "rolling", mu_method: str | None = None,
                  cov_method: str | None = None,
-                 strategies: list[str] | None = None) -> dict:
+                 strategies: list[str] | None = None,
+                 strategy_params: dict | None = None,
+                 regime: dict | None = None) -> dict:
     """Devuelve retornos diarios OOS por optimizador + rotación y pesos.
 
     rf: escalar anual o serie anual (^IRX/100). En cada rebalanceo solo se
@@ -59,14 +97,11 @@ def walk_forward(returns: pd.DataFrame, tickers: list[str], cfg: dict,
         if i + 1 < len(rebalance_dates):
             seg = seg.iloc[:-1]
         for s in strategies:
-            if s.startswith("perfil_"):
-                w = utility(mu, cov, tickers, cfg,
-                            cfg["profiles"][s.removeprefix("perfil_")])
-            else:
-                fn = OPTIMIZERS[s]
-                w = fn(mu, cov, tickers, cfg, rf_t) if s == "max_sharpe" else fn(mu, cov, tickers, cfg)
             h = holdings[s]
             w_drift = h / h.sum() if h.sum() > 0 else np.zeros(len(tickers))
+            params = (strategy_params or {}).get(s, {})
+            w = _strategy_weights(s, mu, cov, tickers, cfg, rf_t, train,
+                                  w_drift, params)
             traded = float(np.abs(w - w_drift).sum())   # nocional operado
             turnover[s].append(traded / 2)              # rotación (una vía)
             weights_hist[s].append(pd.Series(w, index=tickers, name=date))

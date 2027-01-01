@@ -1,4 +1,4 @@
-# Sistema Cuantitativo de Portafolios — configuración central (v1 + v2 fases 1-2)
+# Sistema Cuantitativo de Portafolios — configuración central (v1 + v2 fases 1-3)
 # Supuestos por defecto (Fernando puede cambiarlos): capital ilustrativo,
 # perfil moderado, costos 5 bps + slippage 5 bps.
 seed: 20261229
@@ -28,6 +28,7 @@ constraints:
     long_bonds: 0.50
     gold_commod: 0.40
   min_weight: 0.01           # posición mínima si se mantiene (0 o >=1%)
+  hrp_min_weight_exempt: true  # fase 3: podar polvo HRP destruyó Sharpe/turnover (fase 1); topes sí aplican
   sigma_target: 0.10         # vol objetivo anual; se usa en fase 4 (vol targeting)
 profiles:                    # aversión al riesgo lambda en U = mu - lambda/2 * var
   conservador: 20.0
@@ -104,6 +105,24 @@ sectors:
   HD: Consumo discrecional
   MCD: Consumo discrecional
   LIN: Materiales
+# --- Motor de optimización v2 fase 3 (cvxpy) ----------------------------
+# engine: slsqp (v1, default hasta que la ablación OOS diga otra cosa) |
+# cvxpy. Utilidad cvxpy: w'mu - lam/2 w'Sigma w - gamma_l2||w||2^2
+# - gamma_turnover||w-w_prev_derivado||1 + gamma_entropy*sum(entr(w)).
+# Rejilla de ablación PREDECLARADA (no ajustada a ganarle a 1/N):
+# gamma_turnover en {0, 0.005, 0.02} con gamma_l2=0.02 fijo; la elección
+# entre gammas se hace por turnover/estabilidad (menor turnover sin perder
+# >0.05 de Sharpe puntual vs gamma=0 en ningún universo), no por Sharpe max.
+optimizer:
+  engine: slsqp              # slsqp | cvxpy
+  gamma_l2: 0.02
+  gamma_turnover: 0.02   # elegido en ablación fase 3 por turnover/estabilidad (ver ablation_v2.md)
+  gamma_entropy: 0.0         # opcional, apagada (aislar L2/turnover)
+  robust_kappa: 1.0          # SOCP: -kappa||Sigma_mu^1/2 w||, Sigma_mu=(1-shrink)^2 Sigma/años
+  cvar_alpha: 0.95
+  cvar_target_premium: 0.02  # mean-CVaR: w'mu >= rf + 2pp
+  gamma_turnover_cvar: 0.001 # escala diaria del CVaR (~2%): 0.001*L1
+  nco_clusters: null         # null = round(sqrt(N)) clusters por correlación
 # --- Estimación mu/Sigma v2 fase 2 ---------------------------------------
 # Defaults = v1 (anchor8 + Ledoit-Wolf). Las opciones v2 solo pasan a
 # default si la ablación OOS (reports/ablation_v2.md) las apoya en AMBOS

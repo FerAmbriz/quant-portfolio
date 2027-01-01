@@ -131,7 +131,8 @@ def test_hrp_respeta_topes_consolidados():
     assert abs(w.sum() - 1) < 1e-8
     for name, idx, cap in cap_groups(tickers, CFG):
         assert w[idx].sum() <= cap + 1e-6, f"HRP viola {name}"
-    assert ((w == 0) | (w >= 0.01 - 1e-9)).all()
+    # fase 3: HRP exento de min_weight (polvo permitido, topes no)
+    assert CFG["constraints"]["hrp_min_weight_exempt"] is True
 
 
 # --- Fase 2: priors, BL, tanh, MP, híbridos, PCA --------------------------
@@ -245,6 +246,98 @@ def test_estimate_mu_metodos():
     for method in ("class_priors", "black_litterman"):
         mu = estimate_mu(rets, CFG, 0.04, cov=cov, method=method)
         assert np.isfinite(mu.values).all() and len(mu) == len(tickers)
+
+# --- Fase 3: motor cvxpy --------------------------------------------------
+
+def _verifica_pesos(w, tickers):
+    from src.optimize import cap_groups
+    assert abs(w.sum() - 1) < 1e-8 and (w >= -1e-12).all()
+    assert ((w == 0) | (w >= 0.01 - 1e-9)).all(), "polvo <min_weight"
+    for name, idx, cap in cap_groups(tickers, CFG):
+        assert w[idx].sum() <= cap + 1e-6, f"viola {name}"
+
+
+def test_cvxpy_utilidad_restricciones_sin_polvo():
+    from src.optimize_cvxpy import utility_cvxpy
+    tickers = ["XLK", "AAPL", "MSFT", "NVDA", "SPY", "TLT", "GLD", "SHY"]
+    cov = _cov_sintetica(tickers, seed=11)
+    mu = pd.Series([0.30, 0.30, 0.30, 0.30, 0.25, 0.0, 0.0, 0.0],
+                   index=tickers)
+    w = utility_cvxpy(mu, cov, tickers, CFG, lam=3.0)
+    _verifica_pesos(w, tickers)
+    tech = [tickers.index(t) for t in ["XLK", "AAPL", "MSFT", "NVDA"]]
+    assert w[tech].sum() <= 0.40 + 1e-6
+
+
+def test_cvxpy_turnover_reduce_rotacion():
+    from src.optimize_cvxpy import utility_cvxpy
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM", "IEF", "VNQ"]
+    cov = _cov_sintetica(tickers, seed=12)
+    mu = pd.Series(np.linspace(0.03, 0.12, len(tickers)), index=tickers)
+    wp = np.array([0.5, 0.5] + [0.0] * 6)
+    l1 = []
+    for g in (0.0, 0.005, 0.05, 0.5):
+        w = utility_cvxpy(mu, cov, tickers, CFG, 8.0, w_prev=wp,
+                          gamma_turnover=g)
+        _verifica_pesos(w, tickers)
+        l1.append(np.abs(w - wp).sum())
+    assert l1[0] > l1[1] > l1[2] >= l1[3], l1  # más gamma, menos rotación
+
+
+def test_cvxpy_robusto_y_sigma_mu():
+    from src.optimize_cvxpy import robust_cvxpy, sigma_mu
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM"]
+    cov = _cov_sintetica(tickers, seed=13)
+    mu = pd.Series(np.linspace(0.04, 0.11, len(tickers)), index=tickers)
+    Smu = sigma_mu(cov, CFG, n_obs=756)
+    esperado = cov.values * (1 - 0.7) ** 2 / 3.0
+    assert np.allclose(Smu, esperado, atol=1e-10)
+    assert np.linalg.eigvalsh(Smu).min() >= -1e-12
+    for kappa in (0.0, 1.0, 3.0):
+        w = robust_cvxpy(mu, cov, tickers, CFG, 8.0, kappa=kappa, n_obs=756)
+        _verifica_pesos(w, tickers)
+
+
+def test_cvxpy_mean_cvar_objetivo_y_cola():
+    from src.optimize_cvxpy import mean_cvar_cvxpy
+    tickers = ["SPY", "TLT", "GLD", "SHY", "XLK", "EEM"]
+    cov = _cov_sintetica(tickers, seed=14)
+    mu = pd.Series([0.10, 0.05, 0.06, 0.045, 0.11, 0.09], index=tickers)
+    rets = _retornos_sinteticos(tickers, n=756, seed=15)
+    w = mean_cvar_cvxpy(mu, cov, tickers, CFG, rf=0.04, returns=rets)
+    _verifica_pesos(w, tickers)
+    assert w @ mu.values >= 0.04 + CFG["optimizer"]["cvar_target_premium"] - 1e-8
+    # CVaR95 de la solución <= CVaR95 de 1/N (mismos escenarios)
+    def cvar95(w_):
+        perd = -(rets.values @ w_)
+        var = np.quantile(perd, 0.95)
+        return perd[perd >= var].mean()
+    assert cvar95(w) <= cvar95(np.full(len(tickers), 1 / len(tickers))) + 1e-9
+
+
+def test_cvxpy_nco_suma_y_topes():
+    from src.optimize_cvxpy import correlation_clusters, nco_cvxpy
+    from src.data import universe_tickers
+    tickers = universe_tickers(CFG, "etf_clean")
+    cov = _cov_sintetica(tickers, seed=16)
+    mu = pd.Series(np.zeros(len(tickers)), index=tickers)
+    clusters = correlation_clusters(cov, 4)
+    assert sorted(i for c in clusters for i in c) == list(range(len(tickers)))
+    w = nco_cvxpy(mu, cov, tickers, CFG)
+    _verifica_pesos(w, tickers)
+
+
+def test_cvxpy_entropia_opcional():
+    from src.optimize_cvxpy import utility_cvxpy
+    tickers = ["SPY", "TLT", "GLD", "SHY"]
+    cov = _cov_sintetica(tickers, seed=17)
+    mu = pd.Series([0.12, 0.04, 0.05, 0.04], index=tickers)
+    w0 = utility_cvxpy(mu, cov, tickers, CFG, 8.0, gamma_entropy=0.0)
+    w1 = utility_cvxpy(mu, cov, tickers, CFG, 8.0, gamma_entropy=0.05)
+    _verifica_pesos(w0, tickers); _verifica_pesos(w1, tickers)
+    ent = lambda w: -np.sum(np.where(w > 0, w * np.log(np.maximum(w, 1e-16)), 0))
+    assert ent(w1) >= ent(w0) - 1e-9
+
 
 if __name__ == "__main__":
     for name, fn in sorted(dict(globals()).items()):

@@ -100,7 +100,7 @@ def correr(cfg, returns, rf, mode, etapa, **kwargs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phase", type=int, required=True, choices=[1, 2])
+    ap.add_argument("--phase", type=int, required=True, choices=[1, 2, 3, 4])
     args = ap.parse_args()
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     returns, rf, metas = cargar_alineado(cfg)
@@ -121,6 +121,36 @@ def main():
             pd.concat(frames, ignore_index=True).to_csv(
                 ROOT / "reports" / f"ablation_phase{args.phase}.csv",
                 index=False)
+    elif args.phase == 3:
+        # Rejilla PREDECLARADA en config: gamma_turnover {0,0.005,0.02},
+        # gamma_l2=0.02. Elección por turnover/estabilidad, no Sharpe max.
+        strats = ["perfil_moderado", "equal_weight", "hrp", "min_varianza",
+                  "max_sharpe", "risk_parity", "cvxpy_g0", "cvxpy_g005",
+                  "cvxpy_g02", "robusto_moderado", "mean_cvar", "nco"]
+        params = {"cvxpy_g0": {"gamma_turnover": 0.0},
+                  "cvxpy_g005": {"gamma_turnover": 0.005},
+                  "cvxpy_g02": {"gamma_turnover": 0.02}}
+        diarios = {}
+        for mode in ("etf_clean", "combined"):
+            etapa = f"fase3_{mode}"
+            bt, df = correr(cfg, returns, rf, mode, etapa,
+                            strategies=strats, strategy_params=params)
+            frames.append(df)
+            pd.concat(frames, ignore_index=True).to_csv(
+                ROOT / "reports" / "ablation_phase3.csv", index=False)
+            diarios[mode] = bt["daily"]
+            # IC95 vs perfil_moderado SLSQP (baseline de perfiles)
+            for cand in ["cvxpy_g0", "cvxpy_g005", "cvxpy_g02",
+                         "robusto_moderado", "mean_cvar", "nco", "hrp"]:
+                ci = sharpe_diff_ci(
+                    {"base": bt["daily"]["perfil_moderado"],
+                     "cand": bt["daily"][cand]}, rf, cfg, base="base")
+                print(f"IC95 ΔSharpe {mode} {cand} vs perfil_moderado: "
+                      f"dif={ci.loc['cand','sharpe_diff_vs_ew']:.3f} "
+                      f"[{ci.loc['cand','ic95_lo']:.3f}, "
+                      f"{ci.loc['cand','ic95_hi']:.3f}]", file=sys.stderr)
+    elif args.phase == 4:
+        raise SystemExit("fase 4: ver bloque fase4")
     else:
         combos = [("anchor8", "ledoit_wolf", "lw_anchor8"),
                   ("black_litterman", "mp_denoised", "bl_mp"),

@@ -184,9 +184,98 @@ Lectura honesta fase 2:
   mean-CVaR y regímenes), donde mu BL y Sigma denoised pueden rendir
   distinto que en el optimizador SLSQP actual.
 
+## Fase 3 — motor cvxpy, turnover, robusto/mean-CVaR/NCO (2026-12-31)
+
+- Implementado en src/optimize_cvxpy.py (cvxpy==1.8.2, solver CLARABEL;
+  wheel cp312 manylinux verificada con pip download, riesgo CI py3.12
+  bajo; sin tocar workflows). Utilidad: w'mu - lam/2 w'Sigma w
+  - gamma_l2||w||2^2 - gamma_turn||w-w_prev_derivado||1
+  + gamma_ent*sum(entr(w)) (entropía opcional, apagada), topes
+  consolidados, min_weight por selección iterativa de soporte
+  re-resolviendo dentro del motor (fallback post-proceso si infactible).
+  Robusto SOCP -kappa||Sigma_mu^1/2 w|| con
+  Sigma_mu=(1-anchor_shrink)^2 Sigma/años_ventana, kappa=1. Mean-CVaR
+  Rockafellar-Uryasev alpha=95% sobre escenarios diarios de la ventana,
+  w'mu>=rf+2pp, penalización turnover escala diaria. NCO: clusters por
+  correlación (k=round(sqrt(N))), intra min-var+L2, inter min-var con
+  topes lineales en pesos-cluster, min_weight post-proceso.
+- HRP exento de min_weight (hrp_min_weight_exempt=true; topes sí): la
+  poda de polvo era el daño medido en fase 1. Perfiles sin polvo <1%.
+- Rejilla PREDECLARADA en config antes de correr: gamma_turnover en
+  {0, 0.005, 0.02}, gamma_l2=0.02 fijo; elección por turnover/
+  estabilidad (menor turnover sin perder >0.05 Sharpe vs gamma=0 en
+  ningún universo), no por Sharpe máximo ni contra 1/N.
+- Ablación: misma descarga/índice/OOS 2016-01-05; perfil_moderado
+  SLSQP reproduce fase 1. CSV: reports/ablation_phase3.csv
+  (`scripts/ablation_v2.py --phase 3`, ~8 min: mean-CVaR LP combinado).
+- IC95 ΔSharpe vs perfil_moderado SLSQP: etf_clean cvxpy_g0 -0.039
+  [-0.215,0.108], g005 -0.026 [-0.200,0.116], g02 +0.031 [-0.143,0.183],
+  robusto -0.037 [-0.198,0.098], mean_cvar +0.054 [-0.300,0.417],
+  nco +0.056 [-0.210,0.310], hrp -0.056 [-0.304,0.215]; combined
+  cvxpy_g0 -0.019 [-0.197,0.133], g005 +0.006 [-0.172,0.165],
+  g02 +0.021 [-0.154,0.178], robusto -0.049 [-0.228,0.112],
+  mean_cvar -0.186 [-0.612,0.249], nco +0.128 [-0.228,0.497],
+  hrp +0.094 [-0.196,0.407]. Todos incluyen 0.
+
+| Etapa | Estrategia | Sharpe | CAGR | Vol | MaxDD | Calmar | Turnover anual | Pos >1% (último) | IC95 ΔSharpe vs 1/N |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| fase3_etf_clean | perfil_moderado | 0.490 | 6.28% | 8.47% | -17.89% | 0.351 | 0.861 | 18 | [-0.437, 0.165] |
+| fase3_etf_clean | equal_weight | 0.623 | 8.64% | 10.49% | -24.02% | 0.360 | 0.199 | 18 | [0.000, 0.000] |
+| fase3_etf_clean | hrp | 0.434 | 4.57% | 5.30% | -12.72% | 0.359 | 0.277 | 18 | [-0.437, 0.036] |
+| fase3_etf_clean | min_varianza | 0.300 | 3.45% | 3.89% | -11.03% | 0.313 | 0.275 | 8 | [-0.754, 0.087] |
+| fase3_etf_clean | max_sharpe | 0.500 | 5.37% | 6.24% | -10.75% | 0.499 | 1.365 | 8 | [-0.626, 0.325] |
+| fase3_etf_clean | risk_parity | 0.636 | 5.95% | 5.72% | -12.71% | 0.468 | 0.329 | 18 | [-0.244, 0.235] |
+| fase3_etf_clean | cvxpy_g0 | 0.451 | 6.29% | 9.39% | -17.27% | 0.364 | 1.682 | 10 | [-0.614, 0.243] |
+| fase3_etf_clean | cvxpy_g005 | 0.463 | 6.43% | 9.45% | -17.26% | 0.373 | 0.889 | 12 | [-0.590, 0.252] |
+| fase3_etf_clean | cvxpy_g02 | 0.521 | 6.95% | 9.32% | -16.30% | 0.426 | 0.347 | 10 | [-0.509, 0.279] |
+| fase3_etf_clean | robusto_moderado | 0.453 | 5.93% | 8.42% | -16.87% | 0.352 | 0.822 | 13 | [-0.598, 0.231] |
+| fase3_etf_clean | mean_cvar | 0.544 | 4.51% | 4.03% | -10.80% | 0.418 | 0.305 | 7 | [-0.537, 0.352] |
+| fase3_etf_clean | nco | 0.545 | 5.40% | 5.72% | -13.01% | 0.415 | 0.246 | 16 | [-0.448, 0.268] |
+| fase3_etf_clean | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.159, 0.308] |
+| fase3_etf_clean | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.269, 0.520] |
+| fase3_combined | perfil_moderado | 0.691 | 9.30% | 10.31% | -19.20% | 0.484 | 1.116 | 35 | [-0.612, 0.046] |
+| fase3_combined | equal_weight | 0.960 | 16.55% | 14.69% | -29.56% | 0.560 | 0.271 | 46 | [0.000, 0.000] |
+| fase3_combined | hrp | 0.784 | 6.86% | 5.74% | -11.57% | 0.593 | 0.505 | 20 | [-0.509, 0.118] |
+| fase3_combined | min_varianza | 0.438 | 4.10% | 4.10% | -11.49% | 0.357 | 0.283 | 10 | [-1.082, -0.008] |
+| fase3_combined | max_sharpe | 0.667 | 6.82% | 6.79% | -11.43% | 0.597 | 1.182 | 11 | [-0.898, 0.246] |
+| fase3_combined | risk_parity | 0.815 | 13.16% | 13.47% | -31.97% | 0.412 | 0.354 | 44 | [-0.285, 0.045] |
+| fase3_combined | cvxpy_g0 | 0.672 | 9.29% | 10.64% | -17.34% | 0.536 | 1.844 | 13 | [-0.738, 0.121] |
+| fase3_combined | cvxpy_g005 | 0.697 | 9.60% | 10.66% | -15.44% | 0.622 | 1.000 | 13 | [-0.712, 0.137] |
+| fase3_combined | cvxpy_g02 | 0.712 | 9.65% | 10.48% | -16.38% | 0.589 | 0.408 | 16 | [-0.648, 0.125] |
+| fase3_combined | robusto_moderado | 0.642 | 8.25% | 9.46% | -15.11% | 0.546 | 0.913 | 14 | [-0.764, 0.094] |
+| fase3_combined | mean_cvar | 0.505 | 4.48% | 4.29% | -11.55% | 0.388 | 0.338 | 8 | [-1.029, 0.068] |
+| fase3_combined | nco | 0.818 | 7.32% | 6.04% | -10.45% | 0.700 | 0.608 | 20 | [-0.647, 0.325] |
+| fase3_combined | SPY_buy_hold | 0.710 | 14.31% | 17.82% | -33.72% | 0.424 | — | — | [-0.431, -0.106] |
+| fase3_combined | QQQ_buy_hold | 0.775 | 18.80% | 22.54% | -35.12% | 0.535 | — | — | [-0.576, 0.145] |
+
+Lectura honesta fase 3:
+- **gamma_turnover=0.02 elegido** por el criterio predeclared: turnover
+  1.682->0.347 (etf_clean) y 1.844->0.408 (combined) vs gamma=0, sin
+  perder Sharpe (sube en ambos). Queda como default DENTRO de las
+  opciones cvxpy.
+- **No se cambia el engine default** (sigue slsqp): cvxpy_g02 mejora
+  Sharpe puntual en ambos universos (+0.03/+0.02), parte el turnover
+  vs SLSQP (0.861->0.347; 1.116->0.408) y mejora MaxDD, pero el IC95
+  vs baseline incluye 0, la vol sube (8.47%->9.32% etf_clean) y solo
+  se ablacionó el perfil moderado, no conservador/agresivo. Candidato
+  recomendado a default, no demostrado; engine=cvxpy queda en config.
+- **HRP exento de min_weight: adoptado** (evidencia clara y mecánica):
+  combined Sharpe 0.437->0.784 y turnover 1.263->0.505 (cerca del
+  v1_baseline 0.831/0.522); etf_clean 0.300->0.434, turnover
+  0.728->0.277, MaxDD -13.51%->-12.72%. El polvo HRP es diversificación,
+  no error; los perfiles sí quedan limpios de polvo.
+- NCO es el candidato más consistente tras cvxpy_g02 (Sharpe
+  +0.06/+0.13 vs moderado, MaxDD -13.01%/-10.45%, turnover bajo) pero
+  IC95 incluye 0: opción documentada, no default. Mean-CVaR es muy
+  defensivo (vol ~4%, MaxDD ~-11% en ambos) a costa de CAGR ~4.5% y
+  Sharpe mixto. Robusto kappa=1 recorta vol/MaxDD en combined pero
+  pierde Sharpe en ambos: opción apagada.
+- Nadie le gana a 1/N en Sharpe de forma significativa en ningún
+  universo (1/N etf_clean 0.623, combined 0.960 con sesgo de
+  supervivencia); los motores compran menor vol/DD/turnover.
+
 ## Fases v2 restantes
-3. Motor cvxpy + turnover + robusto/mean-CVaR/NCO (incl. min_weight dentro
-del optimizador). 4. HMM multivariado + Σ por régimen + vol targeting
-(sigma_target). 5. DSR, IC stationary bootstrap, no-trade zones,
-Kupiec/Christoffersen, EVT, atribución por factores, FHS, IC/ICIR ranking.
+4. HMM multivariado + Σ por régimen + vol targeting (sigma_target).
+5. DSR, IC stationary bootstrap, no-trade zones, Kupiec/Christoffersen,
+EVT, atribución por factores, FHS, IC/ICIR ranking.
 6. Reportes/frontend v2.

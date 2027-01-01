@@ -34,6 +34,7 @@ from src.covariance import (cov_diagnostics, covariance_matrices, estimate_cov,
 from src.data import daily_returns, etf_tickers, load_universe, universe_tickers
 from src.montecarlo import simulate
 from src.optimize import OPTIMIZERS, portfolio_stats, utility
+from src.optimize_cvxpy import mean_cvar_cvxpy, nco_cvxpy, robust_cvxpy, utility_cvxpy
 from src.ranking import rank_assets
 from src.risk import (risk_contributions, stress_replay, ulcer_index,
                       var_cvar_historical, var_cvar_parametric)
@@ -94,9 +95,24 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         w = fn(mu, cov, tickers, cfg, rf) if name == "max_sharpe" else fn(mu, cov, tickers, cfg)
         results[name] = w
     profiles = {}
+    engine = (cfg.get("optimizer", {}) or {}).get("engine", "slsqp")
     for pname, lam in cfg["profiles"].items():
-        profiles[pname] = utility(mu, cov, tickers, cfg, lam)
-    all_w = {**results, **{f"perfil_{k}": v for k, v in profiles.items()}}
+        # sin w_prev en la foto actual (no hay portafolio previo registrado):
+        # la penalización de turnover solo actúa en el walk-forward
+        profiles[pname] = utility_cvxpy(mu, cov, tickers, cfg, lam) \
+            if engine == "cvxpy" else utility(mu, cov, tickers, cfg, lam)
+    # fase 3: motores alternativos como columnas extra (no alimentan el
+    # frontend salvo que engine/default cambie tras ablación)
+    lam_mod = cfg["profiles"][cfg["profile_default"]]
+    extras = {
+        "perfil_moderado_cvxpy": utility_cvxpy(mu, cov, tickers, cfg, lam_mod),
+        "robusto_moderado": robust_cvxpy(mu, cov, tickers, cfg, lam_mod,
+                                         n_obs=len(est)),
+        "mean_cvar": mean_cvar_cvxpy(mu, cov, tickers, cfg, rf=rf, returns=est),
+        "nco": nco_cvxpy(mu, cov, tickers, cfg),
+    }
+    all_w = {**results, **{f"perfil_{k}": v for k, v in profiles.items()},
+             **extras}
     weights_df = pd.DataFrame(all_w, index=tickers)
     weights_df.to_csv(out / "weights.csv")
     stats_df = pd.DataFrame({k: portfolio_stats(v, mu, cov, rf)
@@ -219,6 +235,8 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         "mu_method": cfg.get("estimation", {}).get("mu_method", "anchor8"),
         "cov_method": cfg.get("estimation", {}).get("cov_method", "ledoit_wolf"),
         "pca_k_90pct": pca["k"],
+        "optimizer": cfg.get("optimizer", {}),
+        "constraints": cfg.get("constraints", {}),
         "seed": cfg["seed"], "rf": rf, "rf_label": rf_label,
         "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes()).hexdigest(),
         "tickers": tickers, "dropped_no_full_history": dropped,
