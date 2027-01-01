@@ -6,6 +6,7 @@
 // modifica pesos; el pipeline no lee este namespace.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, DataTable } from "./ui";
+import { InlineMath } from "./math";
 import { num, pct } from "../lib/format";
 
 export interface HumanNote {
@@ -257,7 +258,8 @@ export function HumanPanel({ ticker, sigmaActivo, muCuantitativo, precioActual }
           cual. Ninguna sobrescribe a la otra automáticamente.</p>
         <p>View futura como input BL explícito: P fila sobre el activo,
           Q = magnitud anual declarada, Ω desde confianza con metodología
-          documentada Ω = (σ/√horizonte)²·(1−c)/c. Con σ del activo{" "}
+          documentada <InlineMath tex={String.raw`\Omega=\left(\frac{\sigma}{\sqrt{\text{horizonte}}}\right)^2\cdot\frac{1-c}{c}`} label="Omega desde confianza" />.
+          Con σ del activo{" "}
           <span className="mono">{pct(sigmaActivo, 1)}</span>, horizonte{" "}
           {viewDraft.horizon} meses y c={viewDraft.confidence}: Ω ={" "}
           <span className="mono">{omega == null ? "—" : num(omega, 4)}</span>{" "}

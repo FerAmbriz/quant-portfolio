@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Newsreader, Inter, IBM_Plex_Mono } from "next/font/google";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 // Fuentes auto-hospedadas en build (static export): cero llamadas en
