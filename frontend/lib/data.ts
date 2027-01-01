@@ -156,11 +156,35 @@ export interface BloqueUniverso {
     [k: string]: unknown;
   } | null;
   ranking_ic: Record<string, Num | string> | null;
+  // Aditivo rediseno D3 (todo opcional: JSON viejos degradan sin romper)
+  asignacion_moderado?: Asignacion[];
+  equity_oos?: {
+    fechas: string[];
+    series: Record<string, (number | null)[]>;
+    drawdown: Record<string, (number | null)[]>;
+  } | null;
+  pesos_oos?: Record<string, {
+    fechas: string[]; series: Record<string, (number | null)[]>;
+  }> | null;
+  ranking_ic_serie?: {
+    fechas: string[]; ic: (number | null)[]; n_activos: (number | null)[];
+  } | null;
+  retornos_oos_moderado?: {
+    n: number; desde: string; hasta: string;
+    media_diaria: Num; sigma_diaria: Num;
+    bordes: number[]; conteos: number[];
+  } | null;
 }
 export interface BloqueV2 {
   defaults: Record<string, unknown>;
   universos: { combined: BloqueUniverso | null; etf_clean: BloqueUniverso | null };
   ablacion: { filas: FilaAblacion[]; resumen_fase5: unknown };
+  mapa_sectores?: Record<string, string>;
+  mapa_clases?: Record<string, string>;
+  topes?: {
+    sector_cap?: Num;
+    asset_class_caps?: Record<string, Num> | null;
+  } | null;
 }
 
 export const data = raw as unknown as Latest;
@@ -219,6 +243,11 @@ export const ETIQUETAS: Record<string, string> = {
   dolar: "Dólar",
   curva_10a_3m: "Curva 10 años − 3 meses",
   fhs_garch: "FHS (GARCH)",
+  equity: "Renta variable",
+  bonds: "Bonos",
+  long_bonds: "Bonos largos",
+  gold_commod: "Oro / commodities",
+  Otros: "Otros",
   perfil_moderado_cvxpy: "Moderado cvxpy (γ turnover)",
   robusto_moderado: "Robusto SOCP (κ=1)",
   mean_cvar: "Mean-CVaR 95%",

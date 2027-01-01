@@ -115,6 +115,85 @@ def main() -> None:
         return records(pd.read_csv(path, index_col=0), index_name) \
             if index_name else records(pd.read_csv(path))
 
+    # --- Extensiones aditivas para visualizacion D3 (rediseno frontend) ---
+    # Solo transforman series YA calculadas en reports/<corte>/: remuestreo
+    # semanal, agrupacion top-12+Otros e histogramas. Ninguna cifra nueva
+    # de modelo; si un artefacto falta, la clave queda None/[] y el
+    # frontend degrada esa grafica sin inventar datos.
+    def _equity_oos(rep_dir: Path):
+        f = rep_dir / "oos_daily_returns.csv"
+        if not f.exists():
+            return None
+        oos_u = pd.read_csv(f, index_col=0, parse_dates=True)
+        eq = (1 + oos_u).cumprod().resample("W-FRI").last().dropna(how="all")
+        eq.index = eq.index.where(eq.index <= oos_u.index.max(),
+                                  oos_u.index.max())
+        dd = eq / eq.cummax() - 1
+        return {
+            "fechas": [d.strftime("%Y-%m-%d") for d in eq.index],
+            "series": {c: [float(v) for v in eq[c]] for c in eq.columns},
+            "drawdown": {c: [float(v) for v in dd[c]] for c in dd.columns},
+        }
+
+    def _pesos_oos(rep_dir: Path, top_n: int = 12):
+        carpeta = rep_dir / "weights_oos"
+        if not carpeta.is_dir():
+            return None
+        out = {}
+        for f in sorted(carpeta.glob("*.csv")):
+            w = pd.read_csv(f, index_col=0)
+            if w.empty:
+                continue
+            top = list(w.mean().sort_values(ascending=False).head(top_n).index)
+            resto = [c for c in w.columns if c not in top]
+            series = {c: [float(v) for v in w[c]] for c in top}
+            if resto:
+                series["Otros"] = [float(v) for v in w[resto].sum(axis=1)]
+            out[f.stem] = {
+                "fechas": [str(d)[:10] for d in w.index],
+                "series": series,
+            }
+        return out or None
+
+    def _ranking_ic_serie(rep_dir: Path):
+        f = rep_dir / "ranking_ic.csv"
+        if not f.exists():
+            return None
+        ic = pd.read_csv(f)
+        return {
+            "fechas": [str(d)[:10] for d in ic["fecha"]],
+            "ic": [float(v) for v in ic["ic_spearman"]],
+            "n_activos": [float(v) for v in ic["n_activos"]]
+            if "n_activos" in ic else [],
+        }
+
+    def _retornos_oos_moderado(rep_dir: Path, bins: int = 60):
+        """Histograma de retornos diarios OOS del perfil moderado.
+
+        Poblacion OOS (walk-forward); las lineas VaR/EVT del bloque
+        `riesgo` son de la ventana de estimacion: el frontend rotula
+        ambas poblaciones, no se mezclan en silencio.
+        """
+        f = rep_dir / "oos_daily_returns.csv"
+        if not f.exists():
+            return None
+        oos_u = pd.read_csv(f, index_col=0, parse_dates=True)
+        if "perfil_moderado" not in oos_u.columns:
+            return None
+        r = oos_u["perfil_moderado"].dropna()
+        if r.empty:
+            return None
+        conteos, bordes = __import__("numpy").histogram(r, bins=bins)
+        return {
+            "n": int(len(r)),
+            "desde": str(r.index.min().date()),
+            "hasta": str(r.index.max().date()),
+            "media_diaria": float(r.mean()),
+            "sigma_diaria": float(r.std(ddof=1)),
+            "bordes": [float(v) for v in bordes],
+            "conteos": [int(v) for v in conteos],
+        }
+
     def bloque_universo(rep_dir: Path, sleeve_rolling: str):
         if not (rep_dir / "weights.csv").exists():
             return None
@@ -147,6 +226,13 @@ def main() -> None:
                 rep_dir / "factor_attribution.csv"),
             "regimen": meta_u.get("regime"),
             "ranking_ic": meta_u.get("ranking_ic"),
+            # Aditivo D3: series ya calculadas, ver helpers arriba.
+            "asignacion_moderado": _records_si_existe(
+                rep_dir / "allocation_moderado.csv", "ticker"),
+            "equity_oos": _equity_oos(rep_dir),
+            "pesos_oos": _pesos_oos(rep_dir),
+            "ranking_ic_serie": _ranking_ic_serie(rep_dir),
+            "retornos_oos_moderado": _retornos_oos_moderado(rep_dir),
         }
 
     ablacion_filas = []
@@ -203,6 +289,18 @@ def main() -> None:
             "filas": ablacion_filas,
             "resumen_fase5": _json_si_existe(
                 ROOT / "reports" / "ablation_phase5_resumen.json"),
+        },
+        # Aditivo D3: mapas de config para exposicion sector/clase.
+        "mapa_sectores": cfg.get("sectors") or {},
+        "mapa_clases": {
+            ticker: clase
+            for clase, tickers in (cfg.get("asset_classes") or {}).items()
+            for ticker in tickers
+        },
+        "topes": {
+            "sector_cap": cfg.get("constraints", {}).get("sector_cap"),
+            "asset_class_caps": cfg.get("constraints", {}).get(
+                "asset_class_caps"),
         },
     }
 
