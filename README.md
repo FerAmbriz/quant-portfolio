@@ -73,6 +73,29 @@ Registro: 315 entradas / **199 ensayos**; DSR sigue <0.95 en todo.
 Detalle en `reports/ablation_v2.md` (sección Fase V) y
 `validation_avanzada.json` por universo.
 
+## Dashboard fases C-G — Asset-Level + human-in-the-loop (2026-12-31)
+
+Arquitectura 00-10 (Resumen, Construcción, Estimación, Riesgo, Monte
+Carlo, OOS, Validación, Regímenes, **Asset-Level Research**, Registro,
+Apéndice) conservando la identidad editorial clara. Ficha por activo
+(`src/asset_level.py` -> `frontend/data/assets.json`, carga diferida):
+identidad/ADV, descomposición μ anchor8 + estimadores alternativos no
+aditivos, riesgo individual VaR/CVaR/EVT, factores **proxy** con
+SE/IC (no Fama-French formal), rolling mensual causal, posición y
+contrafactual leave-one-out in-sample moderado (directo vs
+reoptimizado). Market cap/industria/posterior bayesiano: no
+disponibles, rotulados, nunca inventados. Nombres de activos: tabla
+curada en `config.yaml:asset_names`, pendiente revisión de Fernando.
+Explicabilidad: ficha de 5 bloques por algoritmo y tooltip técnico
+por variable (`frontend/components/explain.tsx`).
+Human-in-the-loop híbrido: notas/views en localStorage + export/import
+JSON + commit opcional a `human/notes.json` (ver `human/README.md`);
+v1 informativo, **no modifica pesos** y el pipeline nunca lo lee
+(test de consistencia). Views BL P/Q/Ω de diseño con
+Ω=(σ/√horizonte)²·(1−c)/c documentada; evaluación retrospectiva sin
+look-ahead. Registro navegable en la sección 09 (315 entradas/199
+ensayos). Detalle y limitaciones: `reports/arquitectura_dashboard_v3.md`.
+
 ## Uso
 ```bash
 python3 -m venv .venv
@@ -151,7 +174,7 @@ de riesgo, no como señal de compra. Tests de truncamiento en
 ## Frontend y despliegue (GitHub Pages)
 Sitio público: https://ferambriz.github.io/quant-portfolio/
 `frontend/` es Next.js (export estático, `basePath=/quant-portfolio`)
-que renderiza solo `frontend/data/latest.json`. El JSON conserva las
+que renderiza `frontend/data/latest.json` y, bajo demanda, `frontend/data/assets.json` (fichas por activo). El JSON conserva las
 claves v1 y añade el bloque `v2` (defaults, ambos universos con
 motores, validación fase 5, ablación fases 1-5); el exportador tolera
 reportes v1 sin bloque v2 y la página degrada a v1 si el JSON es viejo.

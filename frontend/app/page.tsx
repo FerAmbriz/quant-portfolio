@@ -12,19 +12,24 @@ import { ForestPlot, FrontierScatter, RiskDumbbell, TurnoverScatter } from "../c
 import { FactorBars, MonteCarloFan, ReturnDistribution, VarBacktestPanel, WealthDrawdown } from "../components/charts/risk";
 import { RankingIc, RegimePanel, TurnoverDsrBreakeven, WeightsStack } from "../components/charts/series";
 import { C, EmptyState, fmtNum, fmtPct, fmtSigned, isNum } from "../components/charts/infra";
+import { AssetModule } from "../components/asset-module";
+import { EstimationSection, RegistrySection } from "../components/registry";
+import { AlgoFichas, VarTip } from "../components/explain";
+import { PboChart } from "../components/charts/asset";
 
 type Universe = "etf_clean" | "combined";
 const SECTIONS = [
-  ["veredicto", "Veredicto v2"],
-  ["perfiles", "Perfiles"],
-  ["optimizadores", "Optimizadores"],
-  ["riesgo", "Riesgo y colas"],
-  ["montecarlo", "Monte Carlo"],
-  ["walk-forward", "Walk-forward"],
-  ["ranking", "Ranking"],
-  ["regimenes", "Regímenes HMM"],
-  ["metodologia", "Metodología"],
-  ["apendice", "Apéndice"],
+  ["resumen", "00 Resumen ejecutivo"],
+  ["construccion", "01 Construcción"],
+  ["estimacion", "02 Estimación"],
+  ["riesgo", "03 Riesgo"],
+  ["montecarlo", "04 Monte Carlo"],
+  ["oos", "05 Fuera de muestra"],
+  ["validacion", "06 Validación"],
+  ["regimenes", "07 Regímenes"],
+  ["activo", "08 Asset-Level Research"],
+  ["registro", "09 Registro"],
+  ["apendice", "10 Apéndice"],
 ] as const;
 
 function SectionHead({ no, id, title }: { no: string; id: string; title: string }) {
@@ -52,7 +57,7 @@ export default function Page() {
   const [universe, setUniverse] = useState<Universe>("etf_clean");
   const [perfilId, setPerfilId] = useState("perfil_moderado");
   const [navOpen, setNavOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState("veredicto");
+  const [activeSection, setActiveSection] = useState("resumen");
 
   useEffect(() => {
     const obs = new IntersectionObserver(
@@ -152,6 +157,8 @@ export default function Page() {
             ]} />
         </div>
 
+        <section id="resumen" style={{ paddingTop: 8 }}>
+          <SectionHead no="00" id="resumen" title="Research Executive Summary" />
         <header className="hero">
           <div className="kicker">Quantitative research · ablación fuera de muestra</div>
           <h1>Lo simple le ganó a lo complejo. Esto es la evidencia.</h1>
@@ -177,7 +184,11 @@ export default function Page() {
             etf_clean— a costa de CAGR. Ese intercambio es el producto; alfa, no hay evidencia.
           </p>
           <p>
-            Único default nuevo adoptado con evidencia:{" "}
+            Validación avanzada: <VarTip id="pbo">PBO</VarTip> etf_clean{" "}
+            <strong className="mono">0,894</strong>, combined{" "}
+            <strong className="mono">0,508</strong>;{" "}
+            <VarTip id="dsr">DSR</VarTip> con N honesto del registro: ninguno
+            ≥0,95. Único default nuevo adoptado con evidencia:{" "}
             <strong>bandas de no-operación τ=5%</strong>, que partieron el turnover
             del moderado sin perder Sharpe. Black-Litterman, cvxpy y el HMM de
             riesgo quedaron implementados y <strong>apagados por defecto</strong>:
@@ -222,26 +233,12 @@ export default function Page() {
           fuente. No es asesoría financiera personalizada ni recomendación de
           compra o venta.
         </p>
-
-        {/* 01 Veredicto / ablación */}
-        <section id="veredicto">
-          <SectionHead no="01" id="veredicto" title="Veredicto v2 y ablación" />
+          <h3 className="subhead">Ablación: qué entró y qué no</h3>
           <p className="verdict-line">
             <strong>Casi todos los intervalos cruzan el cero.</strong> Por eso los
             defaults se quedaron en v1 y solo entró lo que demostró efecto:
             no-trade τ=5% y la exención de polvo para HRP.
           </p>
-          {v2?.ablacion?.filas?.length ? (
-            <>
-              <ForestPlot filas={v2.ablacion.filas} universe={universe} />
-              <TurnoverScatter filas={v2.ablacion.filas} universe={universe} />
-            </>
-          ) : (
-            <EmptyState>
-              Este latest.json no trae bloque v2/ablación: la página degrada a
-              las secciones v1 sin romperse.
-            </EmptyState>
-          )}
           <MathAccordion>
             <h4>Regla epistemológica</h4>
             <p>
@@ -265,9 +262,11 @@ export default function Page() {
           </MathAccordion>
         </section>
 
-        {/* 02 Perfiles */}
-        <section id="perfiles">
-          <SectionHead no="02" id="perfiles" title="Perfiles por utilidad" />
+
+        {/* 01 Construcción: perfiles */}
+        <section id="construccion">
+          <SectionHead no="01" id="construccion" title="Portfolio Construction" />
+          <h3 className="subhead">Perfiles por utilidad</h3>
           <p className="verdict-line">
             <strong>El perfil moderado no es una recomendación:</strong> es el punto
             λ=8 de una familia de utilidad, con topes consolidados y sin
@@ -341,11 +340,8 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
               OOS contra 1/N, no en el Sharpe esperado de esta tabla.
             </Limits>
           </MathAccordion>
-        </section>
-
-        {/* 03 Optimizadores */}
-        <section id="optimizadores">
-          <SectionHead no="03" id="optimizadores" title="Optimizadores y motores" />
+        {/* 01 Construcción: optimizadores */}
+          <h3 className="subhead">Optimizadores y motores</h3>
           <p className="verdict-line">
             <strong>Máximo Sharpe es el campeón in-sample y un perdedor OOS:</strong>{" "}
             optimiza el error de estimación de μ. Min-varianza y HRP recortan
@@ -385,11 +381,23 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
               significativamente a 1/N en Sharpe.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["utilidad", "optimizadores", "cvxpy", "robusto-cvar-nco", "no-trade"]} />
+        </section>
+
+        {/* 02 Estimación estadística */}
+        <section id="estimacion">
+          <SectionHead no="02" id="estimacion" title="Statistical Estimation" />
+          <p className="verdict-line">
+            <strong>Estimar μ es el problema; Σ es el compromiso.</strong> Aquí
+            viven los estimadores, su estructura de correlación y si la
+            volatilidad se puede pronosticar mejor que con su media histórica.
+          </p>
+          <EstimationSection universe={universe} />
         </section>
 
         {/* 04 Riesgo */}
         <section id="riesgo">
-          <SectionHead no="04" id="riesgo" title="Riesgo, colas y factores" />
+          <SectionHead no="03" id="riesgo" title="Risk Intelligence" />
           <p className="verdict-line">
             <strong>La cola es paretiana (ξ &gt; 0) y las violaciones de VaR se
             agrupan:</strong> el riesgo no llega como lluvia independiente, llega
@@ -416,11 +424,12 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
               La atribución por factores es regresión descriptiva, no causalidad.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["var-cvar", "evt", "kupiec-christoffersen", "factores-proxy"]} />
         </section>
 
         {/* 05 Monte Carlo */}
         <section id="montecarlo">
-          <SectionHead no="05" id="montecarlo" title="Monte Carlo" />
+          <SectionHead no="04" id="montecarlo" title="Monte Carlo & Scenario Analysis" />
           <p className="verdict-line">
             <strong>Cuatro motores, un mismo μ y una misma vol:</strong> las
             diferencias que ves son forma de cola, no optimismo escondido ni
@@ -456,11 +465,12 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
               el μ del modelo. Si μ está mal, el abanico entero se desplaza.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["montecarlo"]} />
         </section>
 
-        {/* 06 Walk-forward */}
-        <section id="walk-forward">
-          <SectionHead no="06" id="walk-forward" title="Walk-forward fuera de muestra" />
+        {/* 05 OOS */}
+        <section id="oos">
+          <SectionHead no="05" id="oos" title="Out-of-Sample Performance" />
           <p className="verdict-line">
             <strong>1/N gana en Sharpe; los optimizadores ganan en drawdown.</strong>{" "}
             Con costos, deriva de pesos y rf histórica causal en cada rebalanceo.
@@ -470,44 +480,6 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
             spyMonthly={{ fechas: timing.historia.fechas, spy: timing.historia.spy }}
           />
           <WeightsStack pesosOos={uni?.pesos_oos} />
-          <TurnoverDsrBreakeven
-            backtest={backtest}
-            dsr={(validacion?.dsr ?? []) as Record<string, number | string | null>[]}
-            breakeven={validacion?.breakeven_vs_ew as Record<string, Record<string, number | string | null>> | undefined}
-          />
-          {validacion?.validacion_avanzada?.pbo_cscv && (
-            <>
-              <p className="verdict-line">
-                <strong>Validación avanzada (experimental, diagnóstico):</strong>{" "}
-                PBO/CSCV = {num(validacion.validacion_avanzada.pbo_cscv.pbo, 3)} sobre{" "}
-                {int(validacion.validacion_avanzada.pbo_cscv.n_estrategias)} estrategias
-                ({int(validacion.validacion_avanzada.pbo_cscv.n_combinaciones)} combinaciones
-                IS/OOS): la mejor estrategia en una mitad tiende a quedar bajo la mediana
-                en la otra. Sharpe medio de la elegida: {num(validacion.validacion_avanzada.pbo_cscv.sharpe_is_elegida_media, 2)} IS
-                → {num(validacion.validacion_avanzada.pbo_cscv.sharpe_oos_elegida_media, 2)} OOS.
-                CPCV: {int(validacion.validacion_avanzada.cpcv?.n_splits)} splits,{" "}
-                {int(validacion.validacion_avanzada.cpcv?.n_caminos)} caminos (estabilidad,
-                no sustituye el walk-forward cronológico).
-              </p>
-              {validacion.validacion_avanzada.nested_tau_perfil_moderado && (
-                <DataTable
-                  columns={[
-                    { key: "metodo", label: "Selección de τ (perfil moderado)", value: (r) => r.metodo },
-                    { key: "sharpe", label: "Sharpe externo", value: (r) => r.sharpe, render: (r) => num(typeof r.sharpe === "number" ? r.sharpe : null, 3) },
-                    { key: "cagr", label: "CAGR externo", value: (r) => r.cagr, render: (r) => pct(typeof r.cagr === "number" ? r.cagr : null, 1) },
-                    { key: "dd", label: "MaxDD externo", value: (r) => r.max_drawdown, render: (r) => pct(typeof r.max_drawdown === "number" ? r.max_drawdown : null, 1) },
-                  ]}
-                  rows={[
-                    { metodo: "Nested (elige τ solo con años previos)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.nested },
-                    ...Object.entries(validacion.validacion_avanzada.nested_tau_perfil_moderado.fijas ?? {})
-                      .map(([k, v]) => ({ metodo: `Fijo ${k.replace("_", "=")}`, ...v })),
-                    { metodo: "Oráculo ex-post (inalcanzable)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.oraculo_expost_inalcanzable },
-                  ] as Record<string, number | string | null>[]}
-                  rowKey={(r) => String(r.metodo)}
-                />
-              )}
-            </>
-          )}
           <DataTable
             columns={[
               { key: "estrategia", label: "Estrategia", value: (b) => etiqueta(b.estrategia),
@@ -547,11 +519,68 @@ for fecha in rebalanceos:
               distribución de futuros.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["walk-forward", "no-trade"]} />
         </section>
 
-        {/* 07 Ranking */}
-        <section id="ranking">
-          <SectionHead no="07" id="ranking" title="Ranking de activos" />
+        {/* 06 Validación estadística */}
+        <section id="validacion">
+          <SectionHead no="06" id="validacion" title="Statistical Validation" />
+          <p className="verdict-line">
+            <strong>La selección retrospectiva no predice en etf_clean
+            (PBO 0,894) y ningún DSR honesto llega a 0,95.</strong> Esta
+            sección es la compuerta: lo que no la pasa, no se adopta.
+          </p>
+          {v2?.ablacion?.filas?.length ? (
+            <>
+              <ForestPlot filas={v2.ablacion.filas} universe={universe} />
+              <TurnoverScatter filas={v2.ablacion.filas} universe={universe} />
+            </>
+          ) : (
+            <EmptyState>
+              Este latest.json no trae bloque v2/ablación: la página degrada a
+              las secciones v1 sin romperse.
+            </EmptyState>
+          )}
+          <TurnoverDsrBreakeven
+            backtest={backtest}
+            dsr={(validacion?.dsr ?? []) as Record<string, number | string | null>[]}
+            breakeven={validacion?.breakeven_vs_ew as Record<string, Record<string, number | string | null>> | undefined}
+          />
+          <PboChart pbo={validacion?.validacion_avanzada?.pbo_cscv} />
+          {validacion?.validacion_avanzada?.pbo_cscv && (
+            <>
+              <p className="verdict-line">
+                <strong>Validación avanzada (experimental, diagnóstico):</strong>{" "}
+                PBO/CSCV = {num(validacion.validacion_avanzada.pbo_cscv.pbo, 3)} sobre{" "}
+                {int(validacion.validacion_avanzada.pbo_cscv.n_estrategias)} estrategias
+                ({int(validacion.validacion_avanzada.pbo_cscv.n_combinaciones)} combinaciones
+                IS/OOS): la mejor estrategia en una mitad tiende a quedar bajo la mediana
+                en la otra. Sharpe medio de la elegida: {num(validacion.validacion_avanzada.pbo_cscv.sharpe_is_elegida_media, 2)} IS
+                → {num(validacion.validacion_avanzada.pbo_cscv.sharpe_oos_elegida_media, 2)} OOS.
+                CPCV: {int(validacion.validacion_avanzada.cpcv?.n_splits)} splits,{" "}
+                {int(validacion.validacion_avanzada.cpcv?.n_caminos)} caminos (estabilidad,
+                no sustituye el walk-forward cronológico).
+              </p>
+              {validacion.validacion_avanzada.nested_tau_perfil_moderado && (
+                <DataTable
+                  columns={[
+                    { key: "metodo", label: "Selección de τ (perfil moderado)", value: (r) => r.metodo },
+                    { key: "sharpe", label: "Sharpe externo", value: (r) => r.sharpe, render: (r) => num(typeof r.sharpe === "number" ? r.sharpe : null, 3) },
+                    { key: "cagr", label: "CAGR externo", value: (r) => r.cagr, render: (r) => pct(typeof r.cagr === "number" ? r.cagr : null, 1) },
+                    { key: "dd", label: "MaxDD externo", value: (r) => r.max_drawdown, render: (r) => pct(typeof r.max_drawdown === "number" ? r.max_drawdown : null, 1) },
+                  ]}
+                  rows={[
+                    { metodo: "Nested (elige τ solo con años previos)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.nested },
+                    ...Object.entries(validacion.validacion_avanzada.nested_tau_perfil_moderado.fijas ?? {})
+                      .map(([k, v]) => ({ metodo: `Fijo ${k.replace("_", "=")}`, ...v })),
+                    { metodo: "Oráculo ex-post (inalcanzable)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.oraculo_expost_inalcanzable },
+                  ] as Record<string, number | string | null>[]}
+                  rowKey={(r) => String(r.metodo)}
+                />
+              )}
+            </>
+          )}
+          <h3 className="subhead">Ranking: IC cross-sectional</h3>
           <p className="verdict-line">
             <strong>El ranking describe, no predice:</strong> su IC cross-sectional
             fuera de muestra ronda cero en ambos universos.
@@ -587,11 +616,12 @@ for fecha in rebalanceos:
               decirlo es parte del resultado.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["dsr", "pbo-cpcv", "ranking-ic", "registro"]} />
         </section>
 
         {/* 08 Regímenes */}
         <section id="regimenes">
-          <SectionHead no="08" id="regimenes" title="Regímenes y riesgo dinámico" />
+          <SectionHead no="07" id="regimenes" title="Market Regimes" />
           <p className="verdict-line">
             <strong>El HMM detecta estrés; no genera alfa.</strong> Su valor probado
             fue recortar drawdown, y ni eso cumplió los umbrales predefinidos para
@@ -662,11 +692,38 @@ for fecha in rebalanceos:
               no es predecir el de mañana.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["hmm"]} />
         </section>
 
-        {/* 09 Metodología */}
-        <section id="metodologia">
-          <SectionHead no="09" id="metodologia" title="Metodología y defaults" />
+        {/* 08 Asset-Level Research */}
+        <section id="activo">
+          <SectionHead no="08" id="activo" title="Asset-Level Research" />
+          <p className="verdict-line">
+            <strong>Ficha de investigación por activo:</strong> todas las
+            variables que intervienen en su evaluación, con criterio humano
+            trazable y separado del cuantitativo. Enlace directo:{" "}
+            <span className="mono">#activo/KO</span>.
+          </p>
+          <AssetModule universe={universe} />
+        </section>
+
+        {/* 09 Registro de experimentos */}
+        <section id="registro">
+          <SectionHead no="09" id="registro" title="Experiment Registry" />
+          <p className="verdict-line">
+            <strong>Todo ensayo cuenta, incluidos fallidos y descartados.</strong>{" "}
+            Sin este registro, el DSR y cualquier afirmación de mejora serían
+            inauditables.
+          </p>
+          <RegistrySection
+            entradas={v2?.registro_entradas ?? []}
+            resumen={v2?.registro} />
+        </section>
+
+        {/* 10 Apéndice: metodología */}
+        <section id="apendice">
+          <SectionHead no="10" id="apendice" title="Research Appendix" />
+          <h3 className="subhead">Metodología y defaults</h3>
           <p className="verdict-line">
             <strong>Todo parámetro vive en config.yaml</strong> con semilla fija y
             hash en run_meta.json. Lo que está apagado, está apagado por evidencia,
@@ -718,11 +775,8 @@ for fecha in rebalanceos:
               El pipeline semanal depende de que Yahoo no limite las IPs de GitHub.
             </Limits>
           </MathAccordion>
-        </section>
-
-        {/* 10 Apéndice */}
-        <section id="apendice">
-          <SectionHead no="10" id="apendice" title="Apéndice: EDA y covarianza" />
+        {/* 10 Apéndice: EDA */}
+          <h3 className="subhead">EDA y covarianza</h3>
           <p className="verdict-line">
             <strong>Los retornos diarios no son normales</strong> (JB rechaza, curtosis
             alta, ARCH presente): por eso VaR histórico/EVT y bootstrap, no solo
@@ -768,6 +822,7 @@ for fecha in rebalanceos:
               muestral es ruidosa y cualquier estimador es un compromiso sesgo-varianza.
             </Limits>
           </MathAccordion>
+          <AlgoFichas ids={["futuro", "humano"]} />
         </section>
 
         <footer>
