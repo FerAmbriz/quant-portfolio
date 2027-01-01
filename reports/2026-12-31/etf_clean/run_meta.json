@@ -1,6 +1,6 @@
 {
  "as_of": "2026-12-31",
- "fetched_at_utc": "2027-01-01T02:04:14.609706+00:00",
+ "fetched_at_utc": "2027-01-01T02:49:36.321395+00:00",
  "universe_mode": "etf_clean",
  "alignment": {
   "n_tickers": 18,
@@ -181,7 +181,7 @@
  "seed": 20261229,
  "rf": 0.04307000160217285,
  "rf_label": "^IRX \u00faltimo valor 4.31% (serie hist\u00f3rica en backtest)",
- "config_sha256": "fc7f09d6ccfc34e826a3b702882d76852da96a9093055c802cd73d31fad1f40f",
+ "config_sha256": "dae3abb8d34f1976a9043ffa58028b429dd46336f5177551d0da5199caa07f77",
  "tickers": [
   "SPY",
   "IWM",
@@ -279,7 +279,22 @@
   "fhs_method": "garch",
   "fhs_ewma_lambda": 0.94,
   "fhs_block_days": 10,
-  "ranking_ic_window": 756
+  "ranking_ic_window": 756,
+  "avanzada": {
+   "pbo_bloques": 16,
+   "purged_splits": 5,
+   "purged_embargo_dias": 21,
+   "cpcv_grupos": 10,
+   "cpcv_grupos_test": 2,
+   "nested_taus": [
+    0.0,
+    0.02,
+    0.05,
+    0.1
+   ],
+   "nested_min_inner_years": 3,
+   "nested_en_semanal": true
+  }
  },
  "ranking_ic": {
   "n_meses": 167,
