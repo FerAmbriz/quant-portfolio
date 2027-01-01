@@ -83,6 +83,39 @@ export interface FichaActivo {
   };
 }
 
+export interface ContrasteActivo {
+  ticker: string; nombre: string | null; tipo: string | null;
+  clase_activo: string | null; sector: string | null;
+  n_obs: Num; cobertura_ventana: Num;
+  sharpe: Num; cagr: Num; vol: Num; max_drawdown: Num;
+  sortino: Num; calmar: Num; ret_acumulado: Num;
+  cvar95_hist_1d: Num; turnover_anual: Num;
+  peso_moderado: Num; contrib_riesgo_moderado: Num;
+  delta_sharpe_reopt_sin_activo_insample: Num;
+  delta_vol_reopt_sin_activo_insample: Num;
+}
+
+export interface ContrasteReferencia {
+  etiqueta: string; estrategia: string;
+  sharpe: Num; cagr: Num; vol: Num; max_drawdown: Num;
+  sortino: Num; calmar: Num; ret_acumulado: Num;
+  turnover_anual: Num;
+}
+
+export interface ContrasteBloque {
+  universo: string;
+  ventana: { desde: string | null; hasta: string | null; n_dias: Num; fuente: string };
+  rf_descripcion: string;
+  activos: ContrasteActivo[];
+  referencias: {
+    moderado?: ContrasteReferencia;
+    equal_weight?: ContrasteReferencia;
+    spy?: ContrasteReferencia;
+  };
+  notas: string[];
+  caveats: string[];
+}
+
 export interface BloqueActivos {
   universo: string; fecha_corte: string; rf: Num;
   ventana_estimacion: { desde: string; hasta: string; n_dias: Num; anos: Num };
@@ -96,6 +129,7 @@ export interface BloqueActivos {
     eigenvalues_corr: (number | null)[]; lambda_plus_mp: Num;
     n_activos: Num; t_obs: Num; var_explicada_pc1: Num;
   };
+  contraste?: ContrasteBloque | null;
   evaluacion_pronostico_vol: {
     filas: {
       fecha: string; realizada_media: Num; pron_hist_media: Num;
