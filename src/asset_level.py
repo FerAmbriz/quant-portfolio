@@ -32,6 +32,7 @@ from .covariance import (asset_class_of, black_litterman, class_priors,
                          momentum_views)
 from .optimize import portfolio_stats, utility
 from .risk import evt_pot_gpd, factor_returns, risk_contributions
+from .stats_eda import perf_metrics
 
 TD = 252
 ROOT = Path(__file__).resolve().parent.parent
@@ -551,4 +552,138 @@ def _vol_forecast_eval(est: pd.DataFrame) -> dict:
                 "realizada 21d siguientes; promedio entre activos; "
                 "GARCH no evaluado mensualmente (costo), solo nivel "
                 "actual en la ficha",
+    }
+
+
+def contraste_activos(prices: pd.DataFrame, oos_index, rf,
+                      fichas: dict | None = None,
+                      referencias: dict | None = None,
+                      universo: str = "combined") -> dict:
+    """Contraste buy&hold por activo vs referencias (moderado/1/N/SPY).
+
+    Cada activo se evalúa SOLO (100% en él, sin rebalanceo) sobre la
+    MISMA ventana OOS del walk-forward: `oos_index` es el índice de
+    reports/<corte>/oos_daily_returns.csv del universo. Los retornos
+    diarios salen de adjclose (pct_change sobre el panel completo y
+    luego reindex a la ventana, igual que el benchmark SPY_buy_hold
+    del pipeline: el primer día usa el cierre previo a la ventana).
+
+    Métricas con stats_eda.perf_metrics (Sharpe/Sortino en exceso
+    sobre rf: serie diaria ^IRX/100 si se pasa Series, escalar anual
+    si no) + CVaR95 histórico 1d sobre la ventana. Turnover = 0 por
+    construcción (buy&hold): NO comparable en costos con las
+    estrategias, que pagan transacción+slippage en cada rebalanceo;
+    ni siquiera se cuenta el costo de la compra inicial.
+
+    `fichas` (salida de asset_fichas["activos"]) aporta identidad,
+    peso/contribución de riesgo en el moderado actual y el delta del
+    contrafactual reoptimizado sin el activo (in-sample, ventana de
+    estimación: otra población, se etiqueta como tal).
+    `referencias`: dict ya armado por el exportador desde
+    backtest_*_rolling.csv (perfil_moderado, equal_weight,
+    SPY_buy_hold) con sharpe/cagr/vol/max_drawdown/turnover_anual.
+    """
+    ventana = pd.DatetimeIndex(oos_index)
+    rets = prices.pct_change().replace([np.inf, -np.inf], np.nan) \
+        .reindex(ventana)
+    fichas = fichas or {}
+    activos = []
+    for t in prices.columns:
+        r = rets[t].dropna()
+        m = perf_metrics(r, rf) if len(r) >= 20 else {}
+        cvar95 = None
+        if len(r) >= 20:
+            q05 = r.quantile(0.05)
+            cvar95 = _f(-r[r <= q05].mean())
+        ficha = fichas.get(t) or {}
+        ident = ficha.get("identidad") or {}
+        pos = ficha.get("posicion") or {}
+        riesgo = ficha.get("riesgo") or {}
+        contra = ficha.get("contrafactual") or {}
+        base = contra.get("base_moderado") or {}
+        reopt = contra.get("reoptimizado_sin_activo") or {}
+
+        def _delta(clave):
+            a, b = reopt.get(clave), base.get(clave)
+            return _f(a - b) if a is not None and b is not None else None
+
+        activos.append({
+            "ticker": t,
+            "nombre": ident.get("nombre"),
+            "tipo": ident.get("tipo"),
+            "clase_activo": ident.get("clase_activo"),
+            "sector": ident.get("sector"),
+            "n_obs": int(len(r)),
+            "cobertura_ventana": _f(len(r) / len(ventana))
+            if len(ventana) else None,
+            "sharpe": _f(m.get("sharpe")),
+            "cagr": _f(m.get("cagr")),
+            "vol": _f(m.get("vol")),
+            "max_drawdown": _f(m.get("max_drawdown")),
+            "sortino": _f(m.get("sortino")),
+            "calmar": _f(m.get("calmar")),
+            "ret_acumulado": _f(m.get("ret_acumulado")),
+            "cvar95_hist_1d": cvar95,
+            "turnover_anual": 0.0,
+            "peso_moderado": _f(pos.get("peso_moderado")),
+            "contrib_riesgo_moderado": _f(
+                riesgo.get("contrib_riesgo_moderado")),
+            # Contrafactual in-sample (ventana de estimación, Sharpe
+            # esperado mu/Sigma): NO es el delta OOS de arriba.
+            "delta_sharpe_reopt_sin_activo_insample":
+                _delta("sharpe_esperado"),
+            "delta_vol_reopt_sin_activo_insample": _delta("vol_anual"),
+        })
+    if isinstance(rf, pd.Series):
+        rf_desc = ("serie diaria ^IRX/100 (data/clean/context.csv), "
+                   "último valor conocido por día (ffill causal)")
+    else:
+        rf_desc = f"escalar anual {float(rf):.2%} (sin serie ^IRX)"
+    caveats = [
+        "Buy&hold sin costos: el activo no paga rebalanceos ni la "
+        "compra inicial; moderado y 1/N sí pagan transacción+"
+        "slippage (10 bps por operación en la config actual) en cada "
+        "rebalanceo. La comparación de turnover/costos no es simétrica.",
+        "Elegir hoy el activo que ganó en esta ventana es selección "
+        "retrospectiva: el máximo de decenas de activos siempre se ve "
+        "bien ex post y no era identificable ex ante.",
+        "Ventana pasada única (un solo camino histórico): no es "
+        "predicción ni intervalo; el ranking cambia con la ventana.",
+        "100% en un activo = concentración total: sin diversificación, "
+        "el drawdown y la cola son los del activo solo.",
+    ]
+    if universo == "combined":
+        caveats.append(
+            "Universo combined con sesgo de supervivencia: las "
+            "acciones son mega-caps/defensivas que sobrevivieron hasta "
+            "el corte; las que quebraron o salieron del índice no están.")
+    else:
+        caveats.append(
+            "Universo etf_clean elegido retrospectivamente (ETFs que "
+            "existen hoy); fondos cerrados en el camino no están.")
+    return {
+        "universo": universo,
+        "ventana": {
+            "desde": str(ventana.min().date()) if len(ventana) else None,
+            "hasta": str(ventana.max().date()) if len(ventana) else None,
+            "n_dias": int(len(ventana)),
+            "fuente": "índice de oos_daily_returns.csv del universo "
+                      "(walk-forward rolling, misma ventana que las "
+                      "estrategias)",
+        },
+        "rf_descripcion": rf_desc,
+        "activos": activos,
+        "referencias": referencias or {},
+        "notas": [
+            "Activo solo = buy&hold 100% sin rebalanceo sobre la "
+            "ventana OOS; referencias = backtest rolling del corte "
+            "(moderado y 1/N con costos; SPY buy&hold sin costos).",
+            "peso_moderado y contrib_riesgo_moderado son del corte "
+            "actual (foto de hoy), no promedios de la ventana.",
+            "delta_*_reopt_sin_activo_insample: contrafactual "
+            "in-sample de la ficha (reoptimizar sin el activo, Sharpe "
+            "esperado en ventana de estimación); población distinta "
+            "al contraste OOS, no mezclar.",
+        ],
+        "caveats": caveats,
     }

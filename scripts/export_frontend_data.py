@@ -63,12 +63,21 @@ def export_assets(cfg, rep: Path, meta: dict) -> None:
     Separado de latest.json para no inflarlo con series rolling."""
     out = ROOT / "frontend" / "data" / "assets.json"
     try:
-        from src.asset_level import asset_fichas, load_volume_cache
+        from src.asset_level import (asset_fichas, contraste_activos,
+                                     load_volume_cache)
         from src.data import universe_tickers
+        # rf histórico para el contraste: serie ^IRX/100 si existe
+        rf_serie = None
+        ctx_f = ROOT / "data" / "clean" / "context.csv"
+        if ctx_f.exists():
+            ctx = pd.read_csv(ctx_f, index_col=0, parse_dates=True)
+            if "^IRX" in ctx and ctx["^IRX"].notna().any():
+                rf_serie = (ctx["^IRX"] / 100).dropna()
         universos = {}
-        for mode, sufijo, rep_dir in (
-                ("combined", "", rep),
-                ("etf_clean", "_etf_clean", rep / "etf_clean")):
+        for mode, sufijo, rep_dir, sleeve in (
+                ("combined", "", rep, "combinado"),
+                ("etf_clean", "_etf_clean", rep / "etf_clean",
+                 "etf_clean")):
             precios_f = ROOT / "data" / "clean" / f"adjclose{sufijo}.csv"
             cierres_f = ROOT / "data" / "clean" / f"close{sufijo}.csv"
             pesos_f = rep_dir / "weights.csv"
@@ -86,11 +95,57 @@ def export_assets(cfg, rep: Path, meta: dict) -> None:
             if (rep_dir / "run_meta.json").exists():
                 meta_u = json.loads(
                     (rep_dir / "run_meta.json").read_text())
-            universos[mode] = asset_fichas(
+            rf_u = float(meta_u.get("rf", meta.get("rf", 0.04)))
+            bloque = asset_fichas(
                 prices[tickers], closes.reindex(columns=tickers),
-                volume, weights.loc[tickers], cfg,
-                float(meta_u.get("rf", meta.get("rf", 0.04))),
+                volume, weights.loc[tickers], cfg, rf_u,
                 mode, str(meta_u.get("as_of", meta.get("as_of"))))
+            # Contraste buy&hold por activo vs moderado/1N/SPY sobre
+            # la ventana OOS del walk-forward (aditivo; degrada a
+            # None si falta oos_daily_returns.csv o el backtest).
+            bloque["contraste"] = None
+            oos_f = rep_dir / "oos_daily_returns.csv"
+            bt_f = rep_dir / f"backtest_{sleeve}_rolling.csv"
+            if oos_f.exists():
+                try:
+                    oos_idx = pd.read_csv(
+                        oos_f, index_col=0, parse_dates=True).index
+                    referencias = {}
+                    if bt_f.exists():
+                        bt = pd.read_csv(bt_f, index_col=0)
+                        for clave, estrategia, etiqueta in (
+                                ("moderado", "perfil_moderado",
+                                 "Perfil moderado (modelo)"),
+                                ("equal_weight", "equal_weight",
+                                 "1/N (equal weight)"),
+                                ("spy", "SPY_buy_hold",
+                                 "SPY buy&hold")):
+                            if estrategia not in bt.index:
+                                continue
+                            fila = bt.loc[estrategia]
+                            referencias[clave] = {
+                                "etiqueta": etiqueta,
+                                "estrategia": estrategia,
+                                **{c: (float(fila[c])
+                                       if c in fila
+                                       and pd.notna(fila[c]) else None)
+                                   for c in ("sharpe", "cagr", "vol",
+                                             "max_drawdown", "sortino",
+                                             "calmar", "ret_acumulado",
+                                             "turnover_anual")},
+                            }
+                            if clave == "spy" and referencias[clave][
+                                    "turnover_anual"] is None:
+                                referencias[clave]["turnover_anual"] = 0.0
+                    bloque["contraste"] = contraste_activos(
+                        prices[tickers], oos_idx,
+                        rf_serie if rf_serie is not None else rf_u,
+                        fichas=bloque.get("activos"),
+                        referencias=referencias, universo=mode)
+                except Exception as e:  # noqa: BLE001 - degradar bloque
+                    print(f"WARN contraste {mode} degradado: {e}")
+                    bloque["contraste"] = None
+            universos[mode] = bloque
         # Régimen de mercado (contexto, no por activo) desde timing
         regimen = None
         tim_f = rep / "timing_score_history.csv"

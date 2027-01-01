@@ -13,6 +13,7 @@ import { FactorBars, MonteCarloFan, ReturnDistribution, VarBacktestPanel, Wealth
 import { RankingIc, RegimePanel, TurnoverDsrBreakeven, WeightsStack } from "../components/charts/series";
 import { C, EmptyState, fmtNum, fmtPct, fmtSigned, isNum } from "../components/charts/infra";
 import { AssetModule } from "../components/asset-module";
+import { ContrastSection } from "../components/contrast";
 import { EstimationSection, RegistrySection } from "../components/registry";
 import { AlgoFichas, VarTip } from "../components/explain";
 import { PboChart } from "../components/charts/asset";
@@ -28,6 +29,7 @@ const SECTIONS = [
   ["validacion", "06 Validación"],
   ["regimenes", "07 Regímenes"],
   ["activo", "08 Asset-Level Research"],
+  ["contraste", "08b Contraste: activo vs portafolio"],
   ["registro", "09 Registro"],
   ["apendice", "10 Apéndice"],
 ] as const;
@@ -233,6 +235,28 @@ export default function Page() {
           fuente. No es asesoría financiera personalizada ni recomendación de
           compra o venta.
         </p>
+          <div className="verdict" id="contraste-resumen">
+            <h2>¿Un solo activo o el portafolio complejo?</h2>
+            <p>
+              La pregunta contraria también merece evidencia: cada ETF y cada
+              acción individual, en buy-and-hold sobre la misma ventana fuera
+              de muestra, contra el perfil moderado, contra 1/N y contra SPY.
+              En combined, 34 de 46 activos ganaron al moderado en CAGR y solo
+              9 en Sharpe —uno solo, NVDA, superó a 1/N—, pero 45 de 46
+              sufrieron un drawdown peor y casi todos fueron más volátiles:
+              el activo individual gana retorno concentrando riesgo; el
+              portafolio cobra su complejidad en turnover y la devuelve en
+              caídas menores. En etf_clean el patrón se repite en pequeño.
+            </p>
+            <p>
+              <a href="#contraste">
+                <strong>Ver el contraste activo por activo →</strong>
+              </a>{" "}
+              (sección 08b: scatter volatilidad–Sharpe, tabla ordenable de los
+              46 + 18 activos y enlace a cada ficha; buy-and-hold sin costos
+              de rebalanceo, sesgo de supervivencia declarado en combined).
+            </p>
+          </div>
           <h3 className="subhead">Ablación: qué entró y qué no</h3>
           <p className="verdict-line">
             <strong>Casi todos los intervalos cruzan el cero.</strong> Por eso los
@@ -437,6 +461,22 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
             vol del modelo; antes usaban la histórica). El bootstrap
             recentrado dejó de heredar el quinquenio alcista.
           </p>
+          <p>
+            <strong>Qué hace Monte Carlo, en concreto:</strong> genera
+            variaciones aleatorias acumuladas. Cada simulación sortea un
+            shock de retorno, lo compone con el siguiente y con el siguiente,
+            construyendo una trayectoria completa de riqueza hasta el
+            horizonte; luego repite el proceso 50.000 veces, cada serie con
+            una secuencia distinta de ruido. Ninguna trayectoria individual
+            es «el futuro»: lo estadísticamente robusto es el patrón
+            acumulado de todas —la distribución—, del que salen la mediana
+            (p50), el abanico p5–p95 y la probabilidad de pérdida. Si el
+            patrón se repite con motores distintos (normal, t-Student,
+            bootstrap, FHS), la conclusión no depende de un solo supuesto de
+            cola; si cambia, esa diferencia también es información. La ficha
+            completa del modelo, con mecanismo paso a paso y errores comunes
+            de lectura, está al final de esta sección.
+          </p>
           <MonteCarloFan montecarlo={montecarlo} />
           <DataTable
             columns={[
@@ -519,6 +559,12 @@ for fecha in rebalanceos:
               distribución de futuros.
             </Limits>
           </MathAccordion>
+          <p className="verdict-line">
+            ¿Y contra cada activo suelto? El{" "}
+            <a href="#contraste"><strong>contraste buy-and-hold activo por
+            activo</strong></a>{" "}usa esta misma ventana OOS para decidir si
+            vale más un ETF/acción individual o el portafolio complejo.
+          </p>
           <AlgoFichas ids={["walk-forward", "no-trade"]} />
         </section>
 
@@ -704,6 +750,13 @@ for fecha in rebalanceos:
             trazable y separado del cuantitativo. Enlace directo:{" "}
             <span className="mono">#activo/KO</span>.
           </p>
+          <div id="contraste">
+            <h3 className="subhead">
+              08b · Contraste: ¿activo individual o portafolio complejo?
+            </h3>
+            <ContrastSection universe={universe} />
+          </div>
+          <h3 className="subhead">Ficha individual por activo</h3>
           <AssetModule universe={universe} />
         </section>
 

@@ -153,6 +153,116 @@ def test_pipeline_no_lee_notas_humanas():
             assert "localStorage" not in texto, f
 
 
+
+
+def test_contraste_activos_sintetico():
+    from src.asset_level import contraste_activos
+    idx = pd.bdate_range("2020-01-01", periods=300)
+    # AAA alterna +2%/-1% diario; BBB plano. Antes de la ventana AAA
+    # cae -50% diario: no debe contaminar (solo entra el retorno del
+    # primer dia de ventana, calculado contra el cierre previo).
+    r_aaa = np.where(np.arange(300) % 2 == 0, 0.02, -0.01)
+    r_aaa[:100] = -0.5
+    precios = pd.DataFrame({
+        "AAA": 100 * np.cumprod(1 + r_aaa),
+        "BBB": np.full(300, 50.0),
+    }, index=idx)
+    ventana = idx[100:]
+    fichas = {"AAA": {
+        "identidad": {"nombre": "Sintetico A", "tipo": "accion",
+                      "clase_activo": "equity", "sector": None},
+        "posicion": {"peso_moderado": 0.07},
+        "riesgo": {"contrib_riesgo_moderado": 0.11},
+        "contrafactual": {
+            "base_moderado": {"sharpe_esperado": 0.80, "vol_anual": 0.10},
+            "reoptimizado_sin_activo": {"sharpe_esperado": 0.75,
+                                        "vol_anual": 0.09}}}}
+    refs = {"moderado": {"etiqueta": "Perfil moderado (modelo)",
+                         "sharpe": 0.8}}
+    out = contraste_activos(precios, ventana, 0.0, fichas=fichas,
+                            referencias=refs, universo="combined")
+    por = {a["ticker"]: a for a in out["activos"]}
+    a = por["AAA"]
+    r_win = pd.Series(r_aaa[100:], index=ventana)
+    # respuesta conocida: CAGR/vol/CVaR desde la serie de la ventana
+    assert a["n_obs"] == 200 and a["cobertura_ventana"] == 1.0
+    assert abs(a["cagr"] - ((1 + r_win).prod() ** (252 / 200) - 1)) < 1e-9
+    assert abs(a["vol"] - r_win.std() * np.sqrt(252)) < 1e-9
+    assert abs(a["cvar95_hist_1d"] - 0.01) < 1e-9  # cola = dias -1%
+    assert a["max_drawdown"] < 0 and a["turnover_anual"] == 0.0
+    assert a["peso_moderado"] == 0.07
+    assert a["contrib_riesgo_moderado"] == 0.11
+    assert abs(a["delta_sharpe_reopt_sin_activo_insample"] + 0.05) < 1e-12
+    assert abs(a["delta_vol_reopt_sin_activo_insample"] + 0.01) < 1e-12
+    # BBB plano: sin varianza -> Sharpe no definido (None), CAGR 0
+    b = por["BBB"]
+    assert b["sharpe"] is None and abs(b["cagr"]) < 1e-12
+    assert b["peso_moderado"] is None  # sin ficha: no inventado
+    assert out["referencias"] == refs
+    assert out["ventana"]["desde"] == str(ventana.min().date())
+    assert any("supervivencia" in c for c in out["caveats"])
+    out_etf = contraste_activos(precios, ventana, 0.02,
+                                universo="etf_clean")
+    assert any("retrospectivamente" in c for c in out_etf["caveats"])
+    assert "escalar" in out_etf["rf_descripcion"]
+
+
+def test_contraste_assets_json_consistencia_manual():
+    f = ROOT / "frontend" / "data" / "assets.json"
+    if not f.exists():
+        return
+    a = json.loads(f.read_text())
+    bloque = (a.get("universos") or {}).get("combined") or {}
+    contraste = bloque.get("contraste")
+    if not contraste:
+        print("contraste omitido: assets.json sin bloque (exportador "
+              "anterior); se verifica tras exportar")
+        return
+    rep = sorted((ROOT / "reports").glob("*/oos_daily_returns.csv"))[-1]
+    if a.get("meta", {}).get("as_of") != rep.parent.name:
+        print("contraste omitido: corte assets",
+              a.get("meta", {}).get("as_of"), "vs reportes",
+              rep.parent.name)
+        return
+    precios_f = ROOT / "data" / "clean" / "adjclose.csv"
+    if not precios_f.exists():
+        # CI sin data/clean (gitignored): la consistencia dashboard=Python
+        # se verifica donde el exportador corrio con datos; aqui degrada.
+        print("contraste omitido: sin data/clean/adjclose.csv en este "
+              "entorno (CI); verificado localmente tras exportar")
+        return
+    from src.stats_eda import perf_metrics
+    prices = pd.read_csv(precios_f, index_col=0, parse_dates=True)
+    oos = pd.read_csv(rep, index_col=0, parse_dates=True)
+    ctx_f = ROOT / "data" / "clean" / "context.csv"
+    rf = 0.04
+    if ctx_f.exists():
+        ctx = pd.read_csv(ctx_f, index_col=0, parse_dates=True)
+        if "^IRX" in ctx and ctx["^IRX"].notna().any():
+            rf = (ctx["^IRX"] / 100).dropna()
+    rets = prices.pct_change().reindex(oos.index)
+    por = {x["ticker"]: x for x in contraste["activos"]}
+    for t in ("KO", "SPY", "NVDA"):
+        if t not in por or t not in rets.columns:
+            continue
+        r = rets[t].dropna()
+        m = perf_metrics(r, rf)
+        q05 = r.quantile(0.05)
+        assert abs(por[t]["sharpe"] - m["sharpe"]) < 2e-6, t
+        assert abs(por[t]["cagr"] - m["cagr"]) < 2e-6, t
+        assert abs(por[t]["vol"] - m["vol"]) < 2e-6, t
+        assert abs(por[t]["max_drawdown"] - m["max_drawdown"]) < 2e-6, t
+        assert abs(por[t]["cvar95_hist_1d"]
+                   - (-r[r <= q05].mean())) < 2e-6, t
+    # la fila SPY (activo) y la referencia SPY buy&hold son el mismo
+    # calculo sobre la misma ventana: deben coincidir
+    ref_spy = (contraste.get("referencias") or {}).get("spy")
+    if ref_spy and "SPY" in por:
+        assert abs(por["SPY"]["sharpe"] - ref_spy["sharpe"]) < 2e-6
+    assert contraste["ventana"]["desde"] == str(oos.index.min().date())
+    assert contraste["ventana"]["hasta"] == str(oos.index.max().date())
+
+
 if __name__ == "__main__":
     for nombre, fn in sorted(globals().items()):
         if nombre.startswith("test_"):
