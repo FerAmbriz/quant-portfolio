@@ -16,6 +16,7 @@ import { AssetModule } from "../components/asset-module";
 import { ContrastSection } from "../components/contrast";
 import { EstimationSection, RegistrySection } from "../components/registry";
 import { AlgoFichas, VarTip } from "../components/explain";
+import { DisplayMath } from "../components/math";
 import { PboChart } from "../components/charts/asset";
 
 type Universe = "etf_clean" | "combined";
@@ -270,7 +271,7 @@ export default function Page() {
               fuera de muestra con la misma descarga de datos. El criterio no es
               el Sharpe puntual: es el intervalo.
             </p>
-            <div className="formula">ΔSharpe = Sharpe(estrategia) − Sharpe(1/N), IC95 por bootstrap pareado de bloques sobre retornos OOS diarios</div>
+            <div className="formula"><DisplayMath tex={String.raw`\Delta\operatorname{Sharpe}=\operatorname{Sharpe}(\text{estrategia})-\operatorname{Sharpe}(1/N)`} label="Delta Sharpe" /><p className="formula-note">IC95 por bootstrap pareado de bloques sobre retornos OOS diarios.</p></div>
             <h4>Qué entró y qué no</h4>
             <p>
               <span className="tag adopted">Adoptado</span> no-trade τ=5% ·{" "}
@@ -346,7 +347,7 @@ export default function Page() {
           </p>
           <MathAccordion>
             <h4>Utilidad regularizada</h4>
-            <div className="formula">max_w  wᵀμ − (λ/2)·wᵀΣw − γ_L2‖w‖² − γ_turn‖w − w_t−1‖₁,  s.t. Σw=1, w≥0, topes activo/sector/clase</div>
+            <div className="formula"><DisplayMath tex={String.raw`\max_w\;\; w^{\top}\mu-\frac{\lambda}{2}w^{\top}\Sigma w-\gamma_{L2}\lVert w\rVert^2-\gamma_{\text{turn}}\lVert w-w_{t-1}\rVert_1\qquad\text{s.t.}\ \sum_i w_i=1,\ w\ge0`} label="Utilidad cvxpy" /><p className="formula-note">Topes activo/sector/clase.</p></div>
             <p>
               μ: media 5 años encogida 70% hacia ancla 8% + tilt momentum 12-1
               (default v1; Black-Litterman con priors por clase quedó apagado tras
@@ -391,7 +392,7 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
           />
           <MathAccordion>
             <h4>Motores v2 (implementados, default SLSQP)</h4>
-            <div className="formula">Robusto SOCP: max wᵀμ − (λ/2)wᵀΣw − κ‖Σ_μ^(1/2) w‖₂ · Mean-CVaR: min CVaR₉₅ (Rockafellar–Uryasev) · NCO: clusters por correlación, optimizar intra/inter</div>
+            <div className="formula"><DisplayMath tex={String.raw`\begin{aligned}\text{Robusto SOCP:}&\ \max_w w^{\top}\mu-\frac{\lambda}{2}w^{\top}\Sigma w-\kappa\big\lVert\Sigma_{\mu}^{1/2}w\big\rVert_2\\ \text{Mean-CVaR:}&\ \min\operatorname{CVaR}_{95}\ \text{(Rockafellar--Uryasev)}\\ \text{NCO:}&\ \text{clusters por correlación, optimizar intra/inter}\end{aligned}`} label="Robusto, mean-CVaR, NCO" /></div>
             <p>
               El motor cvxpy con penalización L1 de turnover recortó rotación 4–5×
               sin perder Sharpe puntual, pero el IC95 incluyó 0: queda candidato,
@@ -436,7 +437,7 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
           </div>
           <MathAccordion>
             <h4>EVT peaks-over-threshold (GPD)</h4>
-            <div className="formula">P(X − u &gt; y | X &gt; u) ≈ (1 + ξy/β)^(−1/ξ),  VaR₉₉ y CVaR₉₉ de cola extrema con ξ, β estimados sobre excedencias</div>
+            <div className="formula"><DisplayMath tex={String.raw`P(X-u>y\mid X>u)\approx\left(1+\frac{\xi y}{\beta}\right)^{-1/\xi}`} label="EVT GPD" /><p className="formula-note">VaR₉₉ y CVaR₉₉ de cola extrema con ξ, β estimados sobre excedencias.</p></div>
             <h4>Backtesting de VaR</h4>
             <p>
               Kupiec (POF) prueba cobertura incondicional; Christoffersen prueba
@@ -494,7 +495,7 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
           />
           <MathAccordion>
             <h4>Filtered Historical Simulation</h4>
-            <div className="formula">z_t = ε_t / σ_t (GARCH/EWMA), bootstrap en bloques sobre z_t, reconstruir con σ condicional dinámica, recentrar al μ del modelo</div>
+            <div className="formula"><DisplayMath tex={String.raw`z_t=\frac{\varepsilon_t}{\sigma_t}\quad\text{(GARCH/EWMA)}`} label="FHS residuos estandarizados" /><p className="formula-note">Bootstrap en bloques sobre z_t, reconstruir con σ condicional dinámica, recentrar al μ del modelo.</p></div>
             <p>
               50.000 simulaciones, semilla fija {data.meta.seed}. Normal y t-Student
               (ν ≈ {num(data.meta.mc_df_t, 1)}) son paramétricos; block bootstrap y
@@ -540,7 +541,7 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
           />
           <MathAccordion>
             <h4>Protocolo causal</h4>
-            <div className="formula">En cada rebalanceo t: μ, Σ, rf y pesos usan solo datos ≤ t; costo = Σ|w_objetivo − w_derivado| × 10 bps; no operar si ‖w_derivado − w_objetivo‖∞ ≤ τ=5%</div>
+            <div className="formula"><DisplayMath tex={String.raw`\begin{aligned}&\text{En cada rebalanceo }t:\ \mu,\Sigma,r_f\text{ y pesos usan solo datos}\le t\\ &\text{costo}=\sum_i\big|w_{\text{objetivo},i}-w_{\text{derivado},i}\big|\times10\,\text{bps}\\ &\text{no operar si}\ \big\lVert w_{\text{derivado}}-w_{\text{objetivo}}\big\rVert_{\infty}\le\tau=5\%\end{aligned}`} label="Walk-forward causal y no-trade" /></div>
             <p>
               Sharpe/Sortino OOS sobre exceso diario con la serie histórica de ^IRX.
               Test de truncamiento: correr hasta t₀ o hasta t₁ &gt; t₀ produce los
@@ -655,7 +656,7 @@ for fecha in rebalanceos:
           </p>
           <MathAccordion>
             <h4>IC e ICIR</h4>
-            <div className="formula">IC_t = Spearman(score_t, retorno_t+1) cross-sectional; ICIR = media(IC)/σ(IC) anualizado; t = media/(σ/√n)</div>
+            <div className="formula"><DisplayMath tex={String.raw`\begin{aligned}IC_t&=\operatorname{Spearman}\big(\text{score}_t,\ \text{retorno}_{t+1}\big)\ \text{cross-sectional}\\ ICIR&=\frac{\text{media}(IC)}{\sigma(IC)}\ \text{anualizado},\qquad t=\frac{\text{media}}{\sigma/\sqrt{n}}\end{aligned}`} label="IC e ICIR" /></div>
             <Limits>
               Un score que mezcla μ, momentum y correlación con el portafolio hereda
               el ruido de μ. Sin IC significativo no hay señal que explotar, y
@@ -726,7 +727,7 @@ for fecha in rebalanceos:
           </div>
           <MathAccordion>
             <h4>HMM multivariado, solo filtrado</h4>
-            <div className="formula">p_t,k = P(estado_t = k | x_1..x_t) — nunca suavizado P(estado_t | x_1..x_T); features: log-VIX, vol21 SPY, HYG/IEF, TNX−IRX, absorption ratio</div>
+            <div className="formula"><DisplayMath tex={String.raw`p_{t,k}=P\big(\text{estado}_t=k\mid x_1,\dots,x_t\big)\qquad\text{nunca suavizado }P\big(\text{estado}_t\mid x_1,\dots,x_T\big)`} label="Probabilidades filtradas HMM" /><p className="formula-note">Features: log-VIX, vol21 SPY, HYG/IEF, TNX−IRX, absorption ratio.</p></div>
             <p>
               EM propio, 3 estados, refit trimestral con ventana expandible. El
               absorption ratio de Kritzman mide cuánta varianza explican los
@@ -864,7 +865,7 @@ for fecha in rebalanceos:
           />
           <MathAccordion>
             <h4>Marchenko-Pastur denoising</h4>
-            <div className="formula">λ₊ = σ²(1 + √(N/T))²; eigenvalores ≤ λ₊ se reemplazan por su promedio preservando la traza; Σ = D·C_denoised·D</div>
+            <div className="formula"><DisplayMath tex={String.raw`\begin{aligned}\lambda_+&=\sigma^2\big(1+\sqrt{N/T}\,\big)^2\\ \Sigma&=D\,C_{\text{denoised}}\,D\end{aligned}`} label="Marchenko-Pastur" /><p className="formula-note">Eigenvalores ≤ λ₊ se reemplazan por su promedio preservando la traza.</p></div>
             <p>
               Implementado y ablado en la fase 2 junto a EWMA/GARCH-diagonal y
               descomposición por factores PCA. No reemplazó a Ledoit-Wolf por

@@ -224,9 +224,24 @@ td .ticker { font-family: var(--font-mono), monospace; font-weight: 500; }
 .accordion-content h4 { color: var(--ink); font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; margin: 18px 0 6px; }
 .accordion-content h4:first-child { margin-top: 2px; }
 .formula {
-  font-family: var(--font-serif), Georgia, serif; font-style: italic; font-size: 16.5px; color: var(--ink);
-  padding: 10px 16px; background: var(--surface-subtle); border-left: 2px solid var(--hairline); margin: 8px 0;
-  overflow-x: auto; white-space: nowrap;
+  color: var(--ink);
+  padding: 6px 16px 12px; background: var(--surface-subtle); border-left: 2px solid var(--hairline); margin: 8px 0;
+  max-width: 100%;
+}
+.math-display {
+  overflow-x: auto; overflow-y: hidden; max-width: 100%;
+  padding: 10px 4px 4px; text-align: center; color: var(--ink);
+  scrollbar-width: thin;
+}
+.math-display .katex-display { margin: 0; padding: 2px 0; }
+.math-display .katex { font-size: 1.12em; }
+.math-inline .katex { font-size: 1.02em; }
+.formula .formula-note { margin: 6px 0 0; color: var(--secondary); white-space: pre-line; }
+.vartip .math-display { padding: 4px 0 0; text-align: left; }
+.vartip .math-display .katex { font-size: 1.05em; }
+@media (max-width: 640px) {
+  .formula { padding: 4px 10px 10px; }
+  .math-display .katex { font-size: 1em; }
 }
 .code-block { position: relative; margin: 8px 0; }
 .code-block pre {

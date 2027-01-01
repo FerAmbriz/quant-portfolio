@@ -9,6 +9,7 @@
 // código capacidades que no implementa.
 import { useState, type ReactNode } from "react";
 import { Accordion } from "./ui";
+import { DisplayMath } from "./math";
 
 export type EstadoAlgo = "activo" | "experimental" | "diagnostico" | "futuro";
 export interface Algo {
@@ -197,6 +198,38 @@ const ESTADO_CLASS: Record<EstadoAlgo, string> = {
   diagnostico: "off", futuro: "off",
 };
 
+
+// Ecuaciones en LaTeX (KaTeX) por ficha: mismo contenido matemático
+// que la primera línea en texto plano de `formula`, solo cambia el
+// renderizado (fracciones, sumas, subíndices con estructura).
+const LATEX: Record<string, string> = {
+  "mu-anchor8": String.raw`\mu = 0.3\,\overline{r}_{5a} + 0.7\cdot 8\% + \operatorname{clip}\!\big(z_{\text{mom }12\text{-}1}\cdot 2\,\text{pp},\ \pm 4\,\text{pp}\big),\qquad \text{clip final } [-2\%,\,16\%]`,
+  "priors-clase": String.raw`\begin{aligned}\mu_{\text{prior}} &= r_f + \text{prima}_{\text{clase}} + \text{tilt momentum}, &&\text{compresión } \tanh\\ \text{prima}_{\text{clase}}&:\ \text{equity }5\,\text{pp},\ \text{bonos }1\,\text{pp},\ \text{largos }1.5\,\text{pp},\ \text{oro/commodities }0.5\,\text{pp}\end{aligned}`,
+  "black-litterman": String.raw`\begin{aligned}\Pi &= \delta\,\Sigma\, w_{\text{ref}}\\ \mu_{BL} &= \big[(\tau\Sigma)^{-1} + P^{\top}\Omega^{-1}P\big]^{-1}\big[(\tau\Sigma)^{-1}\Pi + P^{\top}\Omega^{-1}Q\big]\\ \Omega &= \operatorname{diag}\big(\tau\, P\Sigma P^{\top}\big)\end{aligned}`,
+  "capm-mu": String.raw`\mu_i = r_f + \beta_i\cdot\big(\text{prima equity }5\,\text{pp}\big),\qquad \beta_i=\frac{\operatorname{Cov}(R_i,R_m)}{\operatorname{Var}(R_m)}`,
+  "ledoit-wolf": String.raw`\Sigma_{LW} = (1-\delta)\,\Sigma_{\text{muestral}} + \delta F,\qquad \delta\ \text{óptimo analítico (Ledoit \& Wolf 2004)}`,
+  "mp-denoising": String.raw`\begin{aligned}\lambda_+ &= \big(1+\sqrt{N/T}\,\big)^2\\ \lambda_i \le \lambda_+ &\;\longrightarrow\; \text{media de los }\lambda_i\le\lambda_+\ \text{(traza preservada)}\\ \Sigma &= D\,C_{\text{denoised}}\,D\end{aligned}`,
+  "ewma-garch-vol": String.raw`\begin{aligned}\text{EWMA:}\quad \sigma_t^2 &= \lambda\,\sigma_{t-1}^2 + (1-\lambda)\,r_{t-1}^2\\ \text{GARCH(1,1):}\quad \sigma_t^2 &= \omega + \alpha\, r_{t-1}^2 + \beta\,\sigma_{t-1}^2,\qquad \text{pronóstico con }\sigma_T^2\text{ filtrada}\end{aligned}`,
+  "pca-factores": String.raw`\Sigma \approx B\,\operatorname{diag}\big(\lambda_{\text{top-}k}\big)\,B^{\top} + D,\qquad B:\ \text{eigenvectores top-}k`,
+  "utilidad": String.raw`\max_w\;\; w^{\top}\mu - \frac{\lambda}{2}\,w^{\top}\Sigma w - \gamma\sum_i w_i\log w_i \qquad \text{s.t.}\ \sum_i w_i = 1,\ w\ge 0,\ \text{topes activo/sector/clase},\ \min 1\%`,
+  "optimizadores": String.raw`\begin{aligned}\text{Min-var:}&\ \min_w w^{\top}\Sigma w\\ \text{Max-Sharpe:}&\ \max_w \frac{w^{\top}\mu-r_f}{\sigma}\\ \text{Risk parity:}&\ \frac{rc_i}{\sigma^2}=\frac{1}{N}\ \forall i\\ \text{HRP:}&\ \text{clusters por correlación, asignación recursiva}\\ \text{Max-div:}&\ \max_w \frac{w^{\top}\sigma}{\sigma_p}\end{aligned}`,
+  "cvxpy": String.raw`\max_w\;\; w^{\top}\mu - \frac{\lambda}{2}\,w^{\top}\Sigma w - \gamma_{L2}\lVert w\rVert_2^2 - \gamma_{\text{turn}}\lVert w-w_{\text{prev}}\rVert_1,\qquad \text{topes y min\_weight en el motor}`,
+  "robusto-cvar-nco": String.raw`\begin{aligned}\text{Robusto:}&\ -\kappa\,\big\lVert\Sigma_{\mu}^{1/2}w\big\rVert_2\\ \text{Mean-CVaR:}&\ \min\ \operatorname{CVaR}_{95}\ \text{(Rockafellar--Uryasev)}\quad\text{s.t.}\ w^{\top}\mu\ge r_f+2\,\text{pp}\\ \text{NCO:}&\ \text{optimizar intra-cluster y entre clusters}\end{aligned}`,
+  "no-trade": String.raw`\begin{aligned}&\text{Operar solo si}\quad \big\lVert w_{\text{derivado}}-w_{\text{objetivo}}\big\rVert_{\infty} > \tau\\ &\text{costo} = \sum_i \big|\Delta w_i\big|\times 10\,\text{bps}\quad\text{cuando se opera}\end{aligned}`,
+  "walk-forward": String.raw`\text{En }t:\ \mu,\ \Sigma,\ r_f\ (\text{\^{IRX} anterior})\ \text{con datos}\le t;\qquad \text{costo}=\sum_i\big|\Delta w_i\big|\times10\,\text{bps}`,
+  "var-cvar": String.raw`\begin{aligned}\operatorname{VaR}_q &= -\operatorname{cuantil}_{1-q}(r)\\ \operatorname{CVaR}_q &= -\,\mathbb{E}\big[r \mid r\le \operatorname{cuantil}_{1-q}(r)\big]\end{aligned}`,
+  "evt": String.raw`\begin{aligned}&\text{Excedencias sobre }u \sim \operatorname{GPD}(\xi,\beta)\\ &\operatorname{VaR}_{99} = u + \frac{\beta}{\xi}\left[\left(\frac{1-p_u}{0.01}\right)^{\xi}-1\right]\end{aligned}`,
+  "kupiec-christoffersen": String.raw`LR_{POF}\sim\chi^2(1)\ \text{(cobertura)},\qquad LR_{\text{ind}}\sim\chi^2(1)\ \text{(transiciones)},\qquad LR_{cc}\sim\chi^2(2)`,
+  "factores-proxy": String.raw`\begin{aligned}r &= \alpha + \sum_j \beta_j f_j + \varepsilon\\ \text{share}_j &= \frac{\beta_j\,\operatorname{Cov}(f_j,r)}{\operatorname{Var}(r)},\qquad \sum_j \text{share}_j = R^2\end{aligned}`,
+  "montecarlo": String.raw`W_{t+1}^{(s)} = W_t^{(s)}\big(1+r_t^{(s)}\big),\qquad s=1,\dots,50\,000\ \text{trayectorias; semilla fija; mismo }\mu\text{ y misma vol entre métodos}`,
+  "dsr": String.raw`\operatorname{DSR} = \Phi\!\left(\frac{(SR-SR_0)\sqrt{T-1}}{\sqrt{\,1-\gamma_3 SR+\frac{\gamma_4-1}{4}SR^2\,}}\right),\qquad SR_0\ \text{desde }N\text{ y }V\text{ del registro}`,
+  "pbo-cpcv": String.raw`\begin{aligned}&\text{CSCV }S=16\text{ bloques},\ \binom{16}{8}=12\,870\text{ combinaciones}\\ &\lambda=\operatorname{logit}(\text{rango OOS}),\qquad \operatorname{PBO}=P(\lambda\le 0)\\ &\text{Purged: embargo }21\text{d.}\quad \text{CPCV: }45\text{ splits}/9\text{ caminos}\end{aligned}`,
+  "hmm": String.raw`p_{t,k} = P\big(\text{estado}_t=k \mid x_1,\dots,x_t\big)\quad\text{filtrada, nunca suavizada; EM gaussiano en log-space}`,
+  "ranking-ic": String.raw`\begin{aligned}IC_t &= \operatorname{Spearman}\big(\text{score}_t,\ r_{t+1}\big)\\ ICIR &= \frac{\text{media}(IC)}{\sigma(IC)}\ \text{anualizado}\end{aligned}`,
+  "contrafactual": String.raw`\begin{aligned}\text{Directo:}&\ w_i=0,\ \text{renormalizar}\\ \text{Reopt:}&\ \text{utility }\lambda=8\text{ sin el activo, mismos }\mu/\Sigma/\text{topes}\\ \text{Turnover:}&\ \tfrac{1}{2}\sum_i\big|\Delta w_i\big|\end{aligned}`,
+  "humano": String.raw`\Omega = \left(\frac{\sigma_{\text{activo}}}{\sqrt{\text{horizonte}}}\right)^{\!2}\cdot\frac{1-c}{c},\qquad c\ \text{confianza declarada}`,
+};
+
 export function AlgoFichas({ ids }: { ids: string[] }) {
   const lista = ALGORITMOS.filter((a) => ids.includes(a.id));
   if (!lista.length) return null;
@@ -208,7 +241,14 @@ export function AlgoFichas({ ids }: { ids: string[] }) {
             {ESTADO_LABEL[a.estado]}</span></p>
           <h4>A · ¿Qué es?</h4><p style={{ whiteSpace: "pre-line" }}>{a.que}</p>
           <h4>B · Fundamento matemático</h4>
-          <div className="formula" style={{ whiteSpace: "pre-line" }}>{a.formula}</div>
+          <div className="formula">
+            {LATEX[a.id] && <DisplayMath tex={LATEX[a.id]} label={a.nombre} />}
+            <p className="formula-note">{
+              LATEX[a.id] && a.id !== "montecarlo"
+                ? a.formula.split("\n\n").slice(1).join("\n\n")
+                : a.formula
+            }</p>
+          </div>
           <h4>C · ¿Cómo está implementado?</h4>
           <p style={{ whiteSpace: "pre-line" }}>{a.implementacion}</p>
           <h4>D · ¿Qué refleja el resultado?</h4>
@@ -223,78 +263,90 @@ export function AlgoFichas({ ids }: { ids: string[] }) {
 
 // ---- Tooltip técnico por variable (diccionario versionado) ----
 export interface VarInfo {
-  mide: string; formula: string; calculo: string;
+  mide: string; formula: string; latex: string; calculo: string;
   interpreta: string; limitaciones: string; implementacion: string;
 }
 export const VARIABLES: Record<string, VarInfo> = {
   beta: { mide: "Sensibilidad del retorno del activo ante el benchmark SPY: cuánto tiende a moverse el activo cuando el mercado se mueve un 1%. Es la pendiente de la regresión del activo sobre el mercado y resume su riesgo sistemático, el que no desaparece diversificando.",
     formula: "β_i = Cov(R_i, R_m) / Var(R_m)",
+    latex: String.raw`\beta_i = \dfrac{\operatorname{Cov}(R_i,R_m)}{\operatorname{Var}(R_m)}`,
     calculo: "Regresión/covarianza en la ventana de estimación de 5 años, retornos diarios del activo frente a SPY.",
     interpreta: "β>1 amplifica al mercado (si SPY sube 1%, el activo tiende a subir más de 1%, y a caer más cuando baja); 0<β<1 es defensivo en sentido de mercado; β≈0, desacoplado del SPY (no significa sin riesgo: puede tener mucha volatilidad propia); β<0 actúa como cobertura frente al mercado. Ojo: beta no dice nada del retorno esperado por sí sola salvo vía CAPM, que aquí está apagado.",
     limitaciones: "Depende de la ventana: la beta de 5 años mezcla regímenes y puede no describir la sensibilidad actual; es inestable entre periodos y ante cambios estructurales de la empresa o del activo. Error común: confundir beta baja con «seguro» (un activo puede tener β=0.3 y volatilidad total altísima por riesgo idiosincrásico) o tratarla como constante física en vez de estimación con error.",
     implementacion: "src/asset_level.py mu_decomposition (beta_spy_ventana)." },
   mu: { mide: "Retorno esperado anual que usa el optimizador para repartir pesos. No es una predicción del retorno que obtendrá el activo: es un prior deliberadamente encogido (anchor8) porque la media histórica cruda es el insumo peor estimado de Markowitz y el optimizador explotaría su error.",
     formula: "μ = 0.3·media_5a + 0.7·8% + tilt momentum, clip [−2%,16%]",
+    latex: String.raw`\mu = 0.3\,\overline{r}_{5a} + 0.7\cdot 8\% + \text{tilt momentum},\quad \text{clip }[-2\%,16\%]`,
     calculo: "Ventana 5 años, shrinkage 0.7 hacia el ancla del 8%, tilt z de momentum 12-1 × 2pp acotado a ±4pp, recorte final a [−2%, 16%].",
     interpreta: "Fracción anual (0.10 = 10% al año esperado bajo el prior). Como el 70% es ancla común, los μ quedan comprimidos: diferencias de 1–2pp entre activos ya son la señal que el sistema se permite. Pegado al 16% o al −2% significa clip activo, no convicción. Comparar μ entre clases exige cautela: el ancla uniforme trata igual a bonos y acciones, distorsión conocida.",
     limitaciones: "Media histórica ruidosa y ancla fija que no reacciona a tipos de interés ni valoraciones; sin intervalo de confianza publicado. Error común: leerlo como pronóstico («rendirá 11%») o juzgarlo por el retorno de un año; su acierto solo se evalúa en agregado y fuera de muestra vía walk-forward.",
     implementacion: "src/covariance.py expected_returns." },
   momentum: { mide: "Retorno acumulado de k meses excluyendo el último mes (momentum k-1): la tendencia previa del activo sin el mes más reciente, que tiende a revertir a muy corto plazo. Es la señal de tendencia que el anchor8 usa como tilt y que genera las views de Black-Litterman experimental.",
     formula: "Mom_k-1 = Π(1+r_t) − 1 sobre [−k·21, −21) días",
+    latex: String.raw`\operatorname{Mom}_{k-1} = \prod_{t}(1+r_t)-1,\qquad t\in[-21k,\,-21)\ \text{días}`,
     calculo: "Precios ajustados, ventana exacta en días hábiles: desde hace k·21 días hasta hace 21 días, componiendo retornos diarios.",
     interpreta: "Positivo = el activo viene subiendo en el tramo medido; negativo, viene cayendo. En el sistema entra estandarizado (z-score entre activos) y acotado, así que importa su posición relativa en el universo, no solo su signo. No implica continuación: es una descripción del pasado reciente con, históricamente, cierta persistencia estadística en promedio, no una ley por activo.",
     limitaciones: "Reversiones bruscas: el momentum sufre crashes cuando el mercado gira (los ganadores caen más); las ventanas k se solapan, así que Mom_6-1 y Mom_12-1 no son evidencias independientes. Error común: comprar «porque tiene momentum» ignorando que en el sistema su peso es un tilt acotado de ±4pp sobre μ, no una señal autónoma validada.",
     implementacion: "src/asset_level.py momentum_k_1." },
   vol: { mide: "Dispersión anualizada de los retornos diarios: la magnitud típica de la oscilación, sin dirección. Es la medida básica de incertidumbre; las versiones EWMA y GARCH son condicionales, reaccionan a los shocks recientes en vez de promediar 5 años por igual.",
     formula: "σ_anual = std(r_diario)·√252; EWMA/GARCH condicionales",
+    latex: String.raw`\sigma_{\text{anual}} = \operatorname{std}(r_{\text{diario}})\sqrt{252}`,
     calculo: "Histórica en ventana de 5 años; EWMA con vida media de 60 días; GARCH(1,1) con pronóstico desde la σ²_T filtrada (solo pasado).",
     interpreta: "σ=0.20 significa oscilaciones diarias típicas compatibles con un 20% anualizado. EWMA/GARCH claramente por encima de la histórica = estrés reciente que la ventana larga diluye; por debajo, calma reciente. Mayor vol es mayor incertidumbre, no mayor retorno esperado ni «peor activo»: los rebotes también ocurren con vol alta.",
     limitaciones: "Agrupamiento ARCH: la vol se concentra en rachas, así que la de ayer no es la de mañana y la histórica de 5 años reacciona tarde a los cambios de régimen. El escalado √252 supone retornos independientes. Error común: usar la vol como medida completa de riesgo, ignorando cola y asimetría (para eso VaR/CVaR/EVT).",
     implementacion: "src/covariance.py ewma_vols, src/garch.py." },
   var: { mide: "Pérdida diaria superada con probabilidad 5% (VaR95, un día de cada veinte) o 1% (VaR99, dos o tres días al año); CVaR es la pérdida media en los días peores que ese umbral, es decir, qué tan fea es la cola por dentro, no solo dónde empieza.",
     formula: "VaR_q = −cuantil_{1−q}(r); CVaR_q = −E[r|r≤cuantil]",
+    latex: String.raw`\operatorname{VaR}_q=-\operatorname{cuantil}_{1-q}(r),\qquad \operatorname{CVaR}_q=-\mathbb{E}[r\mid r\le\operatorname{cuantil}]`,
     calculo: "Histórico sobre la ventana de estimación de 5 años del activo o portafolio; paramétrico normal como contraste en la ficha de riesgo.",
     interpreta: "Fracción diaria positiva: VaR95=0.02 es perder más del 2% un día de cada veinte según la ventana. CVaR siempre ≥ VaR; la brecha entre ambos mide la degradación de la cola. Histórico mayor que paramétrico = cola más pesada que la normal. Error grave y común: leer el VaR99 como pérdida máxima; se supera el 1% de los días y entonces la pérdida típica es el CVaR, peor.",
     limitaciones: "El cuantil 99% empírico se estima con unos 12 días de cola en 5 años: ruidoso. La ventana mezcla regímenes y tarda en reflejar un estrés nuevo. Su calibración OOS se audita con Kupiec/Christoffersen; no es un límite operativo.",
     implementacion: "src/risk.py var_cvar_historical; ficha en asset_level." },
   evt: { mide: "Forma ξ y escala β de la cola extrema según la teoría de valores extremos (GPD sobre excedencias): cómo de pesada es la cola de pérdidas más allá de un umbral alto, y con ello una extrapolación del VaR99 menos dependiente de los pocos días extremos observados.",
     formula: "P(X−u>y|X>u) ≈ (1+ξy/β)^(−1/ξ)",
+    latex: String.raw`P(X-u>y\mid X>u)\approx\left(1+\frac{\xi y}{\beta}\right)^{-1/\xi}`,
     calculo: "Umbral u en el percentil 95 de pérdidas, ajuste GPD por máxima verosimilitud (genpareto) sobre las excedencias.",
     interpreta: "ξ>0: cola paretiana pesada, los extremos decaen como ley de potencia; ξ≈0: cola exponencial; ξ<0: cola con máximo finito. ξ≥1 implica CVaR no finito en el modelo: el sistema lo declara en vez de inventar una cifra. Por activo, ξ alto suele ser inestabilidad con pocas excedencias, no un descubrimiento.",
     limitaciones: "Pocas excedencias por activo hacen ξ inestable; las excedencias vienen en rachas (dependencia no corregida) y el resultado depende del umbral elegido. Error común: tratar el VaR EVT como «el verdadero» por venir de un teorema asintótico aplicado a una muestra finita. Es diagnóstico de orden de magnitud, no límite.",
     implementacion: "src/risk.py evt_pot_gpd." },
   contrib_riesgo: { mide: "Fracción de la volatilidad del portafolio atribuible a cada activo según la descomposición de Euler: no cuánto peso tiene, sino cuánto del riesgo total explica teniendo en cuenta su volatilidad y sus correlaciones con el resto.",
     formula: "CRC_i = w_i(Σw)_i/σ_p; contribución = CRC_i/ΣCRC",
+    latex: String.raw`CRC_i=\frac{w_i(\Sigma w)_i}{\sigma_p},\qquad \text{contribución}_i=\frac{CRC_i}{\sum_j CRC_j}`,
     calculo: "Σ Ledoit-Wolf y pesos del perfil en el corte; las contribuciones suman el 100% de la volatilidad del portafolio.",
     interpreta: "Contribución muy superior al peso = el activo manda en el riesgo aunque pese poco (volátil y correlacionado con todo); contribución inferior al peso = aporta diversificación. Es la lectura correcta de «dónde está el riesgo», frente a la ilusión de mirar solo pesos. En risk parity, por construcción, todas las contribuciones se igualan.",
     limitaciones: "Depende de la Σ estimada y del perfil elegido: cambia con la ventana y con los pesos; no es el riesgo standalone del activo. Error común: sumar contribuciones de activos correlacionados como si fueran riesgos independientes, cuando la descomposición ya reparte el efecto conjunto y puede dar contribuciones negativas para coberturas.",
     implementacion: "src/risk.py risk_contributions." },
   adv: { mide: "Volumen promedio diario negociado (en acciones y en USD al precio de corte): una medida de liquidez, de cuánto se puede operar sin ser el mercado. Relevante porque el modelo de costos usa 10bps planos y no sabe si una posición es grande frente a lo que el activo negocia al día.",
     formula: "ADV_k = media(volumen últimos k días); USD = ADV·precio_cierre",
+    latex: String.raw`ADV_k=\text{media}(\text{volumen últimos }k\text{ días}),\qquad USD=ADV\cdot\text{precio}`,
     calculo: "Volumen de la caché Yahoo, k=21/63 días; conversión a USD con el precio de cierre del corte.",
     interpreta: "ADV bajo frente al tamaño de la posición = impacto potencial alto al entrar o salir y costos reales superiores a los 10bps supuestos. ADV alto = operar es barato y rápido. No hay todavía un modelo de impacto calibrado que convierta ADV en costo: es diagnóstico para juzgar si los supuestos de costo son creíbles por activo.",
     limitaciones: "Volumen histórico, no profundidad actual del libro de órdenes; el precio de corte envejece; el volumen se dispara en crisis justo cuando la liquidez real empeora. Error común: asumir que se puede vender una posición de varios días de ADV al precio de pantalla.",
     implementacion: "src/asset_level.py load_volume_cache." },
   sharpe: { mide: "Retorno en exceso sobre la tasa libre de riesgo por unidad de volatilidad: cuánto se cobra, en promedio, por cada unidad de oscilación soportada. Es la métrica de comparación central del sistema y también la más fácil de inflar por selección, de ahí el DSR y el PBO que la vigilan.",
     formula: "Sharpe = (μ − rf)/σ; OOS sobre exceso diario con serie ^IRX",
+    latex: String.raw`\operatorname{Sharpe}=\frac{\mu-r_f}{\sigma}`,
     calculo: "In-sample con μ/Σ del modelo (optimista por construcción); fuera de muestra en walk-forward causal, con costos y rf de la serie ^IRX anterior a cada fecha.",
     interpreta: "Comparar solo con IC95 de la diferencia contra 1/N y con DSR/PBO: el puntual solo miente por selección tras probar muchas variantes. Un Sharpe OOS mayor que el de 1/N con intervalo que incluye 0 no es ventaja demostrada. El in-sample de max-Sharpe siempre «gana»: optimiza la métrica con los mismos datos.",
     limitaciones: "No captura cola ni drawdown (dos carteras con igual Sharpe pueden tener peores días muy distintos) y es sensible a la ventana y al sesgo de supervivencia del universo. Error común: anualizar o comparar Sharpe de frecuencias y periodos distintos como si fueran el mismo objeto.",
     implementacion: "src/optimize.py portfolio_stats; src/backtest.py." },
   pbo: { mide: "Probabilidad de que la estrategia elegida como mejor in-sample quede por debajo de la mediana out-of-sample: mide si el proceso de selección ordena el futuro o solo persigue ruido pasado. Se calcula por CSCV con S=16 bloques y 12.870 combinaciones mitad/mitad.",
     formula: "PBO = P(λ≤0), λ = logit(rango relativo OOS), CSCV S=16",
+    latex: String.raw`\operatorname{PBO}=P(\lambda\le0),\qquad \lambda=\operatorname{logit}(\text{rango relativo OOS})`,
     calculo: "12.870 combinaciones IS/OOS sobre series OOS causales de 9 estrategias; en cada una se elige la mejor in-sample y se registra su rango fuera de muestra.",
     interpreta: "0.5 ≈ moneda: elegir por el pasado no ordena nada. etf_clean dio 0.894: la elegida cayó bajo la mediana el 89% de las veces, la selección retrospectiva anti-predice ahí; combined, 0.508, moneda. Un PBO bajo sería necesario (no suficiente) para fiarse de elegir «el mejor» modelo.",
     limitaciones: "Condicional al conjunto de estrategias comparado y a la trayectoria histórica realizada; añadir o quitar estrategias cambia la cifra. No dice si la mejor es buena en absoluto. Error común: citar el PBO de un conjunto pequeño y parecido como validación general del sistema.",
     implementacion: "src/validation.py cscv_pbo." },
   dsr: { mide: "Sharpe deflactado por el número de ensayos del registro: la probabilidad de que el Sharpe verdadero supere el que cabría esperar del mejor de N intentos sin skill alguno, corrigiendo además por asimetría, curtosis y longitud de la serie.",
     formula: "DSR = Φ((SR−SR₀)√(T−1)/√(1−γ₃SR+((γ₄−1)/4)SR²))",
+    latex: String.raw`\operatorname{DSR}=\Phi\!\left(\frac{(SR-SR_0)\sqrt{T-1}}{\sqrt{1-\gamma_3 SR+\frac{\gamma_4-1}{4}SR^2}}\right)`,
     calculo: "N=199 ensayos distintos y V, varianza de sus Sharpe, desde experiment_registry.jsonl; N es cota inferior declarada (la exploración pre-registro no cuenta) y la cifra legacy N=35 se muestra al lado.",
     interpreta: "Se lee como probabilidad: ≥0.95 sería evidencia fuerte de skill de selección; ninguno llega con el conteo honesto, así que no hay evidencia suficiente. 0.5 es indistinguible de suerte. Error común: citar el Sharpe sin deflactar tras decenas de variantes, o preferir el N pequeño porque la cifra sale mejor.",
     limitaciones: "N cota inferior y ensayos correlacionados entre sí: el DSR real es, si acaso, menor que el calculado. No corrige sesgo de supervivencia. Un DSR bajo no demuestra que todo sea ruido: demuestra insuficiencia de evidencia, que es lo que debe frenar adopciones.",
     implementacion: "src/registry.py, src/backtest.py dsr_table." },
   ic: { mide: "Correlación de rangos entre el score de hoy y el retorno de mañana, en cross-section entre activos: si el ranking ordena el futuro mejor que el azar. ICIR resume su consistencia en el tiempo (media/σ anualizado).",
     formula: "IC_t = Spearman(score_t, r_t+1); ICIR = media/σ anualizado",
+    latex: String.raw`IC_t=\operatorname{Spearman}(\text{score}_t,r_{t+1}),\qquad ICIR=\frac{\text{media}(IC)}{\sigma(IC)}`,
     calculo: "Mensual y causal, score con ventana de 756 días, emparejado con el retorno del periodo siguiente entre activos.",
     interpreta: "IC≈0 con t no significativo, el resultado actual: el ranking describe el presente, no predice. En la práctica profesional un IC medio sostenido de 0.03–0.05 ya sería señal valiosa; valores cercanos a 0 son ruido aunque el ranking de hoy «tenga sentido» narrativo.",
     limitaciones: "Solape temporal entre ventanas y una sola trayectoria de meses; rebuscar variantes del score hasta que el IC salga positivo es data-snooping que DSR/PBO castigan. Error común: contar historias sobre los primeros del ranking confundiendo plausibilidad con evidencia.",
@@ -315,7 +367,7 @@ export function VarTip({ id, children }: { id: string; children: ReactNode }) {
         <span className="vartip" role="note" style={{ whiteSpace: "pre-line" }}>
           <strong>{id.toUpperCase()}</strong>
           <span><b>¿Qué mide?</b> {v.mide}</span>
-          <span className="mono">{v.formula}</span>
+          <DisplayMath tex={v.latex} label={v.formula} />
           <span><b>¿Cómo se calcula?</b> {v.calculo}</span>
           <span><b>Interpretación.</b> {v.interpreta}</span>
           <span><b>Limitaciones.</b> {v.limitaciones}</span>
