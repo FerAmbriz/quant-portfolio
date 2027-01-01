@@ -54,6 +54,91 @@ def latest_dir(pattern: str) -> Path:
     return hits[-1].parent
 
 
+def export_assets(cfg, rep: Path, meta: dict) -> None:
+    """frontend/data/assets.json (fases C-G): fichas por activo.
+
+    Lee paneles limpios data/clean + volumen de la caché cruda +
+    weights.csv del corte; calcula con src/asset_level.py. Si falta
+    algún insumo, escribe bloque vacío con nota (frontend degrada).
+    Separado de latest.json para no inflarlo con series rolling."""
+    out = ROOT / "frontend" / "data" / "assets.json"
+    try:
+        from src.asset_level import asset_fichas, load_volume_cache
+        from src.data import universe_tickers
+        universos = {}
+        for mode, sufijo, rep_dir in (
+                ("combined", "", rep),
+                ("etf_clean", "_etf_clean", rep / "etf_clean")):
+            precios_f = ROOT / "data" / "clean" / f"adjclose{sufijo}.csv"
+            cierres_f = ROOT / "data" / "clean" / f"close{sufijo}.csv"
+            pesos_f = rep_dir / "weights.csv"
+            if not (precios_f.exists() and pesos_f.exists()):
+                universos[mode] = None
+                continue
+            prices = pd.read_csv(precios_f, index_col=0, parse_dates=True)
+            closes = pd.read_csv(cierres_f, index_col=0, parse_dates=True) \
+                if cierres_f.exists() else prices
+            weights = pd.read_csv(pesos_f, index_col=0)
+            tickers = [t for t in universe_tickers(cfg, mode)
+                       if t in prices.columns and t in weights.index]
+            volume = load_volume_cache(tickers, ROOT)
+            meta_u = {}
+            if (rep_dir / "run_meta.json").exists():
+                meta_u = json.loads(
+                    (rep_dir / "run_meta.json").read_text())
+            universos[mode] = asset_fichas(
+                prices[tickers], closes.reindex(columns=tickers),
+                volume, weights.loc[tickers], cfg,
+                float(meta_u.get("rf", meta.get("rf", 0.04))),
+                mode, str(meta_u.get("as_of", meta.get("as_of"))))
+        # Régimen de mercado (contexto, no por activo) desde timing
+        regimen = None
+        tim_f = rep / "timing_score_history.csv"
+        if tim_f.exists():
+            hist = pd.read_csv(tim_f, index_col=0)
+            regimen = {
+                "fechas": [str(d)[:10] for d in hist.index],
+                "p_calma": [float(v) for v in hist["p_calma"]],
+                "p_transicion": [float(v) for v in hist["p_transicion"]],
+                "p_estres": [float(v) for v in hist["p_estres"]],
+                "spy": [float(v) for v in hist["spy"]],
+                "nota": "probabilidades filtradas HMM de mercado; "
+                        "contexto en la ficha, no régimen del activo",
+            }
+        data = {
+            "meta": {
+                "as_of": meta.get("as_of"),
+                "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "fuente": "Yahoo Finance adjclose + volumen caché; "
+                          "sin segunda fuente",
+                "contrato_variable": "ticker, fecha, universo, ventana, "
+                    "modelo, valor, unidad, disponibilidad, fuente, "
+                    "params (diccionario en meta.unidades)",
+                "unidades": {
+                    "retornos_mu_vol": "fracción anual salvo sufijo _1d",
+                    "var_cvar_1d": "fracción de pérdida diaria positiva",
+                    "pesos_contrib": "fracción (1 = 100%)",
+                    "adv": "acciones/día y USD/día al precio de corte",
+                },
+                "no_disponible": ["market_cap", "industria",
+                                  "factores_fama_french_formales",
+                                  "posterior_bayesiano",
+                                  "regimen_por_activo"],
+            },
+            "universos": universos,
+            "regimen_mercado": regimen,
+        }
+    except Exception as e:  # noqa: BLE001 - degradar, no romper latest
+        data = {"meta": {"as_of": meta.get("as_of"),
+                         "error": f"assets no generado: {e}"},
+                "universos": {}, "regimen_mercado": None}
+        print(f"WARN assets.json degradado: {e}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(clean(data), ensure_ascii=False,
+                              separators=(",", ":")))
+    print(f"OK {out} {out.stat().st_size/1024:.0f} KB")
+
+
 def main() -> None:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     # Fase 0 v3: registro de experimentos -> N honesto para DSR (aditivo;
@@ -248,6 +333,24 @@ def main() -> None:
             "retornos_oos_moderado": _retornos_oos_moderado(rep_dir),
         }
 
+    def _registro_entradas():
+        f = ROOT / "reports" / "experiment_registry.jsonl"
+        if not f.exists():
+            return []
+        out = []
+        for linea in f.read_text().splitlines():
+            if not linea.strip():
+                continue
+            try:
+                e = json.loads(linea)
+            except json.JSONDecodeError:
+                continue
+            out.append({k: e.get(k) for k in (
+                "id", "fecha", "fuente", "origen", "etapa", "estrategia",
+                "universo", "ventana", "estado", "semilla", "nota",
+                "hiperparams", "metricas", "git_sha")})
+        return out
+
     ablacion_filas = []
     # v1_baseline vive solo como tabla en ablation_v2.md (sin CSV):
     # se parsea de ahi, no se escriben cifras a mano en el exportador.
@@ -313,6 +416,22 @@ def main() -> None:
         },
         # Aditivo Fase 0 v3: registro/definiciones corregidas.
         "registro": _reg,
+        # Aditivo fases C-G: entradas del registro navegables (09) y
+        # esquema humano (08). El pipeline nunca lee notas humanas.
+        "registro_entradas": _registro_entradas(),
+        "human": {
+            "schema_version": (cfg.get("human", {}) or {}).get(
+                "schema_version", 1),
+            "repo_notes_path": (cfg.get("human", {}) or {}).get(
+                "repo_notes_path", "human/notes.json"),
+            "dimensiones_cualitativas": (cfg.get("human", {}) or {}).get(
+                "qualitative_dimensions", []),
+            "almacenamiento": "localStorage + export/import JSON + "
+                              "commit opcional a human/notes.json; "
+                              "sin credenciales en frontend",
+            "efecto_en_pesos": "ninguno en v1: informativo, separado "
+                               "de las estimaciones cuantitativas",
+        },
         "definiciones": {
             "turnover": "una vía: media mensual de (1/2)Σ|Δw| × 12 "
                         "(valores históricos sin cambio; antes la ablación "
@@ -425,6 +544,7 @@ def main() -> None:
     OUT.write_text(json.dumps(clean(data), ensure_ascii=False, separators=(",", ":")))
     print(f"OK {OUT} corte={meta['as_of']} timing={timing['as_of']} "
           f"{OUT.stat().st_size/1024:.0f} KB")
+    export_assets(cfg, rep, meta)
 
 
 if __name__ == "__main__":

@@ -210,6 +210,18 @@ export interface BloqueV2 {
     [k: string]: unknown;
   } | null;
   definiciones?: Record<string, string>;
+  registro_entradas?: {
+    id: string; fecha: string; fuente: string; origen: string;
+    etapa: string; estrategia: string; universo: string; ventana: string;
+    estado: string; semilla: Num; nota: string;
+    hiperparams: Record<string, unknown>;
+    metricas: Record<string, Num>; git_sha: string | null;
+  }[];
+  human?: {
+    schema_version?: Num; repo_notes_path?: string;
+    dimensiones_cualitativas?: string[]; almacenamiento?: string;
+    efecto_en_pesos?: string;
+  };
   mapa_sectores?: Record<string, string>;
   mapa_clases?: Record<string, string>;
   topes?: {
@@ -303,6 +315,8 @@ export const ETIQUETAS: Record<string, string> = {
   muestral: "Muestral",
   ledoit_wolf: "Ledoit-Wolf",
   ewma: "EWMA (vida media 60 días)",
+  alfa_proxy: "Alfa proxy",
+  fhs_ewma: "FHS (EWMA)",
 };
 
 export const etiqueta = (id: string): string => ETIQUETAS[id] ?? id;
