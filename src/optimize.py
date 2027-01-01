@@ -34,14 +34,18 @@ def cap_groups(tickers, cfg) -> list[tuple[str, list[int], float]]:
       (sector_cap; en v1 solo sumaban las acciones, así que XLK 35% +
       acciones tech 40% podía dar 75% en tecnología).
     - Clase de activo: equity/bonds/long_bonds/gold_commod con topes
-      holgados de config (asset_class_caps)."""
+      holgados de config (asset_class_caps).
+    Un grupo que cubre TODO el universo se excluye: su tope (<1) seria
+    incompatible con suma=1 (p. ej. sleeve solo_acciones, todo equity
+    con tope de clase 95%: el tope no puede morder ahi)."""
     cons = cfg["constraints"]
     groups: list[tuple[str, list[int], float]] = []
+    n = len(tickers)
     sectors = cfg.get("sectors", {})
     cap_sec = cons.get("sector_cap", cons.get("sector_cap_stocks", 1.0))
     for sec in sorted(set(sectors.values())):
         idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
-        if idx:
+        if idx and len(idx) < n:
             groups.append((f"sector:{sec}", idx, float(cap_sec)))
     class_caps = cons.get("asset_class_caps", {}) or {}
     for cls, members in (cfg.get("asset_classes", {}) or {}).items():
@@ -49,7 +53,7 @@ def cap_groups(tickers, cfg) -> list[tuple[str, list[int], float]]:
             continue
         member_set = set(members)
         idx = [i for i, t in enumerate(tickers) if t in member_set]
-        if idx:
+        if idx and len(idx) < n:
             groups.append((f"clase:{cls}", idx, float(class_caps[cls])))
     return groups
 

@@ -633,6 +633,65 @@ def test_ranking_ic_perfecto_y_causal():
                        df2.ic_spearman.values)
 
 
+def test_topes_grupo_universo_completo_excluido():
+    """Sleeve solo_acciones: todo equity, tope clase 95% inaplicable;
+    min_varianza no debe explotar en _apply_caps (regresion fase 6)."""
+    from src.optimize import cap_groups, min_variance
+    tickers = CFG["stocks"][:8]
+    grupos = cap_groups(tickers, CFG)
+    assert all(len(idx) < len(tickers) for _n, idx, _c in grupos)
+    assert not any(n == "clase:equity" for n, _i, _c in grupos)
+    cov = _cov_sintetica(tickers, seed=41)
+    mu = pd.Series(np.full(len(tickers), 0.08), index=tickers)
+    w = min_variance(mu, cov, tickers, CFG)
+    assert abs(w.sum() - 1) < 1e-8 and (w >= -1e-9).all()
+
+
+def test_fetch_ticker_origen_fresh_cache_fallback():
+    """Fase 6: df.attrs['source'] distingue fresh/cache/fallback y el
+    fallback no reescribe el cache (timestamp = antiguedad real)."""
+    import json as _json
+    import tempfile
+
+    import src.data as data_mod
+
+    payload = {"chart": {"result": [{
+        "timestamp": [1704067200, 1704153600],
+        "indicators": {
+            "quote": [{"open": [1, 2], "high": [1, 2], "low": [1, 2],
+                       "close": [100.0, 101.0], "volume": [1, 1]}],
+            "adjclose": [{"adjclose": [100.0, 101.0]}],
+        }}]}}
+    raw_orig, fetch_orig = data_mod.RAW, data_mod._fetch_one
+    sleep_orig = data_mod.time.sleep
+    data_mod.time.sleep = lambda s: None  # sin backoff real en el test
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            data_mod.RAW = Path(td)
+            data_mod._fetch_one = lambda t, s: payload
+            df = data_mod.fetch_ticker("SPY", "2024-01-01",
+                                       max_age_hours=0)
+            assert df.attrs["source"] == "yahoo_fresh"
+            df = data_mod.fetch_ticker("SPY", "2024-01-01",
+                                       max_age_hours=20)
+            assert df.attrs["source"] == "cache"
+
+            def _falla(t, s):
+                raise RuntimeError("rate limit")
+            data_mod._fetch_one = _falla
+            cache = Path(td) / "SPY.json"
+            mtime = cache.stat().st_mtime
+            sleep_orig(0.02)
+            df = data_mod.fetch_ticker("SPY", "2024-01-01",
+                                       max_age_hours=0)
+            assert df.attrs["source"] == "cache_fallback"
+            assert cache.stat().st_mtime == mtime, "fallback reescribio"
+            assert _json.loads(cache.read_text()) == payload
+    finally:
+        data_mod.RAW, data_mod._fetch_one = raw_orig, fetch_orig
+        data_mod.time.sleep = sleep_orig
+
+
 if __name__ == "__main__":
     for name, fn in sorted(dict(globals()).items()):
         if name.startswith("test_"):

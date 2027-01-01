@@ -56,12 +56,14 @@ def pct(x, d=1):
     return "—" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x*100:.{d}f}%"
 
 
-def run_one(cfg, mode, skip_backtest=False, out_root=None):
+def run_one(cfg, mode, skip_backtest=False, out_root=None,
+            max_age_hours=20.0):
     np.random.seed(cfg["seed"])
     tickers = universe_tickers(cfg, mode)
     etfs = etf_tickers(cfg)
 
-    prices, closes, context, meta = load_universe(cfg, mode)
+    prices, closes, context, meta = load_universe(
+        cfg, mode, max_age_hours=max_age_hours)
     as_of = meta["as_of"]
     base = Path(out_root) if out_root else ROOT / "reports"
     out = base / as_of if mode == cfg.get("universe_mode", "combined") \
@@ -130,7 +132,9 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
         ctx_reg = context.copy()
         if "HYG" not in prices.columns and "HYG" not in ctx_reg.columns:
             from src.data import fetch_ticker
-            ctx_reg["HYG"] = fetch_ticker("HYG", cfg["history_start"])["close"]
+            ctx_reg["HYG"] = fetch_ticker(
+                "HYG", cfg["history_start"],
+                max_age_hours=max_age_hours)["close"]
         feats, dropped_feats = regime_features(
             prices, ctx_reg, cfg, panel_returns=returns_all[tickers])
         probs_reg, info_reg = filtered_regime_probs(feats, cfg)
@@ -354,6 +358,9 @@ def run_one(cfg, mode, skip_backtest=False, out_root=None):
     run_meta = {
         "as_of": as_of, "fetched_at_utc": meta["fetched_at_utc"],
         "universe_mode": mode, "alignment": meta.get("alignment"),
+        "data_sources": meta.get("data_sources"),
+        "cache_fallback_tickers": meta.get("cache_fallback_tickers"),
+        "max_age_hours": meta.get("max_age_hours"),
         "mu_method": cfg.get("estimation", {}).get("mu_method", "anchor8"),
         "cov_method": cfg.get("estimation", {}).get("cov_method", "ledoit_wolf"),
         "pca_k_90pct": pca["k"],
@@ -390,13 +397,16 @@ def main():
                     help="default both: weekly_universes de config")
     ap.add_argument("--out-root", default=None,
                     help="raíz alternativa de reportes (pruebas)")
+    ap.add_argument("--fresh", action="store_true",
+                    help="forzar descarga fresca de Yahoo (fallback cache)")
     args = ap.parse_args()
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     modes = cfg.get("weekly_universes", ["combined"]) \
         if args.universe == "both" else [args.universe]
     for mode in modes:
         run_one(cfg, mode, skip_backtest=args.skip_backtest,
-                out_root=args.out_root)
+                out_root=args.out_root,
+                max_age_hours=0.0 if args.fresh else 20.0)
 
 
 if __name__ == "__main__":

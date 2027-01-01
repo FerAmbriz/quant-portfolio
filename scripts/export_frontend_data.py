@@ -6,6 +6,12 @@ adenda de timing más reciente (reports/<corte>/timing_summary.json),
 que pueden tener cortes distintos. Solo transforma salidas del pipeline:
 no calcula cifras nuevas salvo curvas acumuladas y remuestreo semanal
 para graficar. Investigación educativa; no es asesoría financiera.
+
+v2 fase 6: bloque aditivo `v2` (defaults, ambos universos con motores
+cvxpy/robusto/mean-CVaR/NCO/regimen, validacion fase 5, ablacion
+acumulativa fases 1-5) sin tocar las claves v1: un frontend viejo sigue
+leyendo el JSON y este exportador tolera reportes v1 sin etf_clean ni
+validation.json (bloques v2 vacios/None).
 """
 from __future__ import annotations
 
@@ -57,15 +63,19 @@ def main() -> None:
     weights = pd.read_csv(rep / "weights.csv", index_col=0)
     stats = pd.read_csv(rep / "portfolio_stats.csv", index_col=0)
 
-    def portfolio_block(names: list[str]) -> list[dict]:
+    def portfolio_block(names: list[str], w_df=None, s_df=None) -> list[dict]:
+        w_df = weights if w_df is None else w_df
+        s_df = stats if s_df is None else s_df
         out = []
         for name in names:
-            w = weights[name].sort_values(ascending=False)
+            if name not in w_df.columns or name not in s_df.index:
+                continue
+            w = w_df[name].sort_values(ascending=False)
             out.append({
                 "id": name,
-                "ret_esperado_anual": float(stats.loc[name, "ret_esperado_anual"]),
-                "vol_anual": float(stats.loc[name, "vol_anual"]),
-                "sharpe_esperado": float(stats.loc[name, "sharpe_esperado"]),
+                "ret_esperado_anual": float(s_df.loc[name, "ret_esperado_anual"]),
+                "vol_anual": float(s_df.loc[name, "vol_anual"]),
+                "sharpe_esperado": float(s_df.loc[name, "sharpe_esperado"]),
                 "pesos": [
                     {"ticker": t, "peso": float(v)}
                     for t, v in w.items() if v > 0.0005
@@ -90,6 +100,113 @@ def main() -> None:
                          index_col=0, parse_dates=True)
     stress_m = stress.resample("ME").last()
 
+    # --- Bloque v2 (aditivo, fase 6) -------------------------------------
+    MOTORES = ["perfil_moderado_cvxpy", "robusto_moderado", "mean_cvar",
+               "nco", "perfil_moderado_regime",
+               "perfil_moderado_voltarget",
+               "perfil_moderado_regime_voltarget"]
+
+    def _json_si_existe(path):
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def _records_si_existe(path, index_name=None):
+        if not path.exists():
+            return []
+        return records(pd.read_csv(path, index_col=0), index_name) \
+            if index_name else records(pd.read_csv(path))
+
+    def bloque_universo(rep_dir: Path, sleeve_rolling: str):
+        if not (rep_dir / "weights.csv").exists():
+            return None
+        w_df = pd.read_csv(rep_dir / "weights.csv", index_col=0)
+        s_df = pd.read_csv(rep_dir / "portfolio_stats.csv", index_col=0)
+        meta_u = _json_si_existe(rep_dir / "run_meta.json") or {}
+        return {
+            "as_of": meta_u.get("as_of"),
+            "fetched_at_utc": meta_u.get("fetched_at_utc"),
+            "data_sources": meta_u.get("data_sources"),
+            "cache_fallback_tickers": meta_u.get(
+                "cache_fallback_tickers"),
+            "perfiles": portfolio_block(
+                ["perfil_conservador", "perfil_moderado",
+                 "perfil_agresivo"], w_df, s_df),
+            "optimizadores": portfolio_block(
+                ["min_varianza", "max_sharpe", "risk_parity", "hrp",
+                 "max_diversificacion", "equal_weight"], w_df, s_df),
+            "motores": portfolio_block(MOTORES, w_df, s_df),
+            "backtest_rolling": _records_si_existe(
+                rep_dir / f"backtest_{sleeve_rolling}_rolling.csv",
+                "estrategia"),
+            "backtest_expanding": _records_si_existe(
+                rep_dir / f"backtest_{sleeve_rolling}_expanding.csv",
+                "estrategia"),
+            "riesgo": _json_si_existe(rep_dir / "risk.json"),
+            "montecarlo": _records_si_existe(rep_dir / "montecarlo.csv"),
+            "validacion": _json_si_existe(rep_dir / "validation.json"),
+            "factores": _records_si_existe(
+                rep_dir / "factor_attribution.csv"),
+            "regimen": meta_u.get("regime"),
+            "ranking_ic": meta_u.get("ranking_ic"),
+        }
+
+    ablacion_filas = []
+    # v1_baseline vive solo como tabla en ablation_v2.md (sin CSV):
+    # se parsea de ahi, no se escriben cifras a mano en el exportador.
+    abl_md = ROOT / "reports" / "ablation_v2.md"
+    if abl_md.exists():
+        for linea in abl_md.read_text().splitlines():
+            if linea.startswith("| v1_baseline |"):
+                c = [x.strip() for x in linea.strip("|").split("|")]
+                def _pct(s):
+                    return float(s.rstrip("%")) / 100 if s.endswith("%") \
+                        else None
+                ic = c[9].strip("[]").split(",") if c[9].startswith("[") \
+                    else [None, None]
+                ablacion_filas.append({
+                    "etapa": c[0], "estrategia": c[1],
+                    "sharpe": float(c[2]), "cagr": _pct(c[3]),
+                    "vol": _pct(c[4]), "max_dd": _pct(c[5]),
+                    "calmar": float(c[6]),
+                    "turnover_anual": float(c[7]) if c[7] not in ("—", "")
+                    else None,
+                    "pos_gt_1pct_ultimo": float(c[8]) if c[8] else None,
+                    "ic95_lo": float(ic[0]) if ic[0] else None,
+                    "ic95_hi": float(ic[1]) if len(ic) > 1 and ic[1]
+                    else None,
+                })
+    for fase in (1, 2, 3, 4, 5):
+        f = ROOT / "reports" / f"ablation_phase{fase}.csv"
+        if f.exists():
+            ablacion_filas += records(pd.read_csv(f))
+    v2 = {
+        "defaults": {
+            "universe_mode": cfg.get("universe_mode"),
+            "weekly_universes": cfg.get("weekly_universes"),
+            "mu_method": cfg.get("estimation", {}).get("mu_method"),
+            "cov_method": cfg.get("estimation", {}).get("cov_method"),
+            "optimizer_engine": cfg.get("optimizer", {}).get("engine"),
+            "gamma_turnover": cfg.get("optimizer", {}).get("gamma_turnover"),
+            "regime_enabled": cfg.get("regime", {}).get("enabled"),
+            "vol_target_enabled": cfg.get("regime", {}).get(
+                "vol_target_enabled"),
+            "no_trade_tau": cfg.get("validation", {}).get("no_trade_tau"),
+            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "min_weight": cfg.get("constraints", {}).get("min_weight"),
+            "hrp_min_weight_exempt": cfg.get("constraints", {}).get(
+                "hrp_min_weight_exempt"),
+        },
+        "universos": {
+            "combined": bloque_universo(rep, "combinado"),
+            "etf_clean": bloque_universo(rep / "etf_clean", "etf_clean"),
+        },
+        "ablacion": {
+            "filas": ablacion_filas,
+            "resumen_fase5": _json_si_existe(
+                ROOT / "reports" / "ablation_phase5_resumen.json"),
+        },
+    }
+
+
     data = {
         "meta": {
             "as_of": meta["as_of"],
@@ -106,6 +223,14 @@ def main() -> None:
             "benchmarks": cfg["benchmarks"],
             "costos_bps": cfg["transaction_cost_bps"] + cfg["slippage_bps"],
             "fuente_datos": "Yahoo Finance (adjclose), sin segunda fuente",
+            "universe_mode": meta.get("universe_mode"),
+            "weekly_universes": cfg.get("weekly_universes"),
+            "no_trade_tau": cfg.get("validation", {}).get("no_trade_tau"),
+            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "fetched_at_utc": meta.get("fetched_at_utc"),
+            "data_sources": meta.get("data_sources"),
+            "cache_fallback_tickers": meta.get(
+                "cache_fallback_tickers"),
         },
         "perfiles": portfolio_block(
             ["perfil_conservador", "perfil_moderado", "perfil_agresivo"]),
@@ -120,10 +245,17 @@ def main() -> None:
         },
         "montecarlo": records(pd.read_csv(rep / "montecarlo.csv")),
         "backtest": {
-            name: records(pd.read_csv(rep / f"backtest_{name}.csv", index_col=0),
-                          "estrategia")
-            for name in ["combinado_rolling", "combinado_expanding",
-                         "solo_etfs_rolling", "solo_acciones_rolling"]
+            **{name: records(
+                pd.read_csv(rep / f"backtest_{name}.csv", index_col=0),
+                "estrategia")
+               for name in ["combinado_rolling", "combinado_expanding",
+                            "solo_etfs_rolling", "solo_acciones_rolling"]
+               if (rep / f"backtest_{name}.csv").exists()},
+            **({"etf_clean_rolling": records(
+                pd.read_csv(rep / "etf_clean" / "backtest_etf_clean_rolling.csv",
+                            index_col=0), "estrategia")}
+               if (rep / "etf_clean" / "backtest_etf_clean_rolling.csv").exists()
+               else {}),
         },
         "equity_oos": {
             "fechas": [d.strftime("%Y-%m-%d") for d in equity.index],
@@ -159,6 +291,7 @@ def main() -> None:
                 "spy": [float(v) for v in score_hist["spy"]],
             },
         },
+        "v2": v2,
     }
 
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -556,5 +556,49 @@ Lectura honesta fase 5:
   falla cobertura 99%: riesgo condicional > riesgo de ventana fija.
 
 
-## Fases v2 restantes
-6. Reportes/frontend v2.
+## Fase 6 — reportes/frontend v2 y corrida completa (2026-12-31)
+
+- Corrida completa con descarga fresca de Yahoo (`run_weekly.py --fresh`
+  + `run_timing.py --fresh`, corte 2026-12-31): combined 49/49 series
+  fresh y etf_clean 21/21 fresh, sin fallback a caché (origen por serie
+  registrado en `run_meta.json:data_sources` y en `latest.json:meta`;
+  el fallback ya no reescribe el caché). Runtime local medido:
+  weekly 27m34s (ambos universos, 8 walk-forwards) + timing 1m22s.
+- Ojo de comparabilidad: la corrida semanal usa la historia completa de
+  cada universo (OOS rodante combined desde 2016-01-05, 132 rebalanceos;
+  etf_clean desde 2013-01-07, 168), mientras la ablación fases 1-5 usó
+  índice/OOS común desde 2016. Las cifras semanales NO son directamente
+  comparables entre universos ni idénticas a la ablación; el frontend
+  lo etiqueta así.
+- Corrida actual (rodante, costos 10 bps, no-trade tau=5% en todas las
+  estrategias): combined 1/N Sharpe 0.978 (CAGR 17.3%, vol 15.1%,
+  MaxDD -29.4%, turnover 0.084) vs moderado 0.753 (10.2%/10.6%/-19.7%,
+  turnover 0.520, 81% rebalanceos sin operar); etf_clean 1/N 0.595
+  (7.7%/10.2%/-22.7%, turnover 0.057) vs moderado 0.557
+  (6.3%/8.3%/-16.8%, turnover 0.471), con SPY buy&hold 0.756 en la
+  ventana larga etf_clean (MaxDD -33.7%). 1/N sigue encabezando entre
+  optimizables; nadie lo supera significativamente.
+- DSR corrida actual (N=35): combined 1/N 0.992, moderado 0.953;
+  etf_clean 1/N 0.925, moderado 0.903, SPY 0.979 (OOS más largo que la
+  ablación, donde ningún DSR etf_clean llegó a 0.95). Breakeven moderado
+  vs 1/N: combined sin raíz en [-200,200] bps, etf_clean -28 bps.
+  Ranking IC: combined -0.005 (t=-0.23, 131 meses), etf_clean +0.035
+  (t=1.25, 167 meses): no significativo en ningún universo.
+- Régimen al corte: combined p_estres=0.999, etf_clean
+  p_transicion=1.000 (fragilidad de etiquetas entre paneles, ya
+  documentada en fase 4); score legado de contexto 48.3/100
+  (percentil 29), IC forward 1/3/6m -0.05/-0.09/-0.07: sin alfa.
+- Exporter: `latest.json` conserva todas las claves v1 y añade el
+  bloque aditivo `v2` (defaults, ambos universos con motores
+  cvxpy/robusto/mean-CVaR/NCO/régimen, validación fase 5 completa,
+  ablación v1_baseline+fases 1-5). Frontend: veredicto ejecutivo
+  honesto arriba, secciones v2 con bloques colapsables de
+  matemáticas/código real/limitantes, regímenes y riesgo dinámico en
+  vez de framing de oportunidad de compra. Verificado: smoke,
+  smoke_timing (truncamiento), check_weights ambos universos (suma 1,
+  sin negativos, sin polvo en perfiles/motores, topes; HRP combined
+  exento documentado), export y build Next con
+  BASE_PATH=/quant-portfolio (exit 0, también con JSON v1 viejo).
+- Defaults finales v2: mu anchor8, Sigma Ledoit-Wolf, motor SLSQP,
+  régimen/vol-target apagados, HRP exento de min_weight, no-trade
+  tau=5% adoptado. Candidatos no demostrados: cvxpy gamma=0.02, NCO.

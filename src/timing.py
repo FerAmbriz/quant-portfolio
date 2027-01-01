@@ -1,6 +1,7 @@
-"""Oportunidad de compra sobre el tiempo (market timing / entry score).
+"""Regímenes y riesgo dinámico (score legado de contexto, sin alfa OOS).
 
-Score 0-100 (mayor = mejor momento de entrada a 3-6 meses según el modelo)
+Score 0-100 de contexto (mayor = clima más favorable según el modelo;
+NO es señal de compra demostrada: IC ~0 fuera de muestra)
 que combina, SIN look-ahead (señales en t usan solo datos <= t):
   - tendencia/momentum (SPY vs MA200, momentum 12-1)
   - extensión contrarian (drawdown desde máximo, RSI, distancia a MA50)

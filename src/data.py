@@ -34,13 +34,19 @@ def _fetch_one(ticker: str, start: str) -> dict:
 
 
 def fetch_ticker(ticker: str, start: str, max_age_hours: float = 20.0) -> pd.DataFrame:
+    """Descarga o cache; df.attrs['source'] registra el origen real:
+    'yahoo_fresh' | 'cache' | 'cache_fallback' (descarga fallida). El
+    fallback NO reescribe el cache: su timestamp debe seguir delatando
+    la antiguedad real del dato."""
     RAW.mkdir(parents=True, exist_ok=True)
     cache = RAW / f"{ticker.replace('^', '_')}.json"
     payload = None
+    source = None
     if cache.exists():
         age_h = (time.time() - cache.stat().st_mtime) / 3600
         if age_h < max_age_hours:
             payload = json.loads(cache.read_text())
+            source = "cache"
     if payload is None:
         last_err = None
         for attempt in range(4):  # backoff ante rate-limit
@@ -53,9 +59,12 @@ def fetch_ticker(ticker: str, start: str, max_age_hours: float = 20.0) -> pd.Dat
         if payload is None:
             if cache.exists():  # usar cache viejo antes que fallar
                 payload = json.loads(cache.read_text())
+                source = "cache_fallback"
             else:
                 raise RuntimeError(f"Sin datos para {ticker}: {last_err}")
-        cache.write_text(json.dumps(payload))
+        else:
+            source = "yahoo_fresh"
+            cache.write_text(json.dumps(payload))
     res = payload["chart"]["result"][0]
     ts = pd.to_datetime(res["timestamp"], unit="s", utc=True).tz_convert("America/New_York").normalize().tz_localize(None)
     quote = res["indicators"]["quote"][0]
@@ -70,7 +79,9 @@ def fetch_ticker(ticker: str, start: str, max_age_hours: float = 20.0) -> pd.Dat
         index=ts,
     )
     df.index.name = "date"
-    return df[~df.index.duplicated(keep="last")].sort_index()
+    out = df[~df.index.duplicated(keep="last")].sort_index()
+    out.attrs["source"] = source
+    return out
 
 
 def universe_tickers(cfg: dict, mode: str | None = None) -> list[str]:
@@ -137,7 +148,8 @@ def trim_incomplete_tail(prices: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+def load_universe(cfg: dict, mode: str | None = None,
+                  max_age_hours: float = 20.0) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
     """Devuelve (precios ajustados, precios cierre, contexto, reporte).
 
     `mode` selecciona el universo (v2 fase 1); el reporte incluye
@@ -148,10 +160,12 @@ def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.
     tickers = universe_tickers(cfg, mode)
     adj, close, report = {}, {}, {}
     for t in tickers:
-        df = fetch_ticker(t, cfg["history_start"])
+        df = fetch_ticker(t, cfg["history_start"],
+                          max_age_hours=max_age_hours)
         adj[t], close[t] = df["adjclose"], df["close"]
         r = df["adjclose"].pct_change()
         report[t] = {
+            "source": df.attrs.get("source"),
             "rows": int(df["adjclose"].notna().sum()),
             "first": str(df["adjclose"].first_valid_index().date()),
             "last": str(df["adjclose"].last_valid_index().date()),
@@ -166,7 +180,10 @@ def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.
     ctx = {}
     for t in cfg["context_series"]:
         try:
-            ctx[t] = fetch_ticker(t, cfg["history_start"])["close"]
+            df_ctx = fetch_ticker(t, cfg["history_start"],
+                                  max_age_hours=max_age_hours)
+            ctx[t] = df_ctx["close"]
+            report[t] = {"source": df_ctx.attrs.get("source")}
         except Exception as e:  # noqa: BLE001
             report[t] = {"error": str(e)}
     context = pd.DataFrame(ctx).sort_index()
@@ -175,6 +192,7 @@ def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.
     prices.to_csv(CLEAN / f"adjclose{suffix}.csv")
     closes.to_csv(CLEAN / f"close{suffix}.csv")
     context.to_csv(CLEAN / "context.csv")
+    fuentes = [r.get("source") for r in report.values() if r.get("source")]
     meta = {
         "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
         "as_of": str(prices.index.max().date()),
@@ -182,6 +200,14 @@ def load_universe(cfg: dict, mode: str | None = None) -> tuple[pd.DataFrame, pd.
         "tickers": tickers,
         "alignment": alignment_summary(prices),
         "validation": report,
+        # origen real por serie (fresh vs cache vs fallback tras fallo)
+        "data_sources": {
+            s: fuentes.count(s)
+            for s in ("yahoo_fresh", "cache", "cache_fallback")},
+        "cache_fallback_tickers": sorted(
+            t for t, r in report.items()
+            if r.get("source") == "cache_fallback"),
+        "max_age_hours": max_age_hours,
     }
     (CLEAN / f"fetch_meta{suffix}.json").write_text(json.dumps(meta, indent=1))
     return prices, closes, context, meta
