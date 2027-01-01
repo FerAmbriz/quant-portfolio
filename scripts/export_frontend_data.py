@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "frontend" / "data" / "latest.json"
+sys.path.insert(0, str(ROOT))
 
 
 def clean(obj):
@@ -54,6 +56,17 @@ def latest_dir(pattern: str) -> Path:
 
 def main() -> None:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
+    # Fase 0 v3: registro de experimentos -> N honesto para DSR (aditivo;
+    # si el registro falta, fallback al conteo legacy de config)
+    try:
+        from src.registry import load_registry, registry_summary
+        _reg = registry_summary(load_registry(
+            ROOT / "reports" / "experiment_registry.jsonl"))
+        dsr_trials_honesto = _reg["n_ensayos"] or None
+    except Exception:  # noqa: BLE001 - exportador tolerante
+        _reg, dsr_trials_honesto = None, None
+    dsr_trials_legacy = cfg.get("validation", {}).get("dsr_legacy_trials", 35)
+    dsr_trials = dsr_trials_honesto or cfg.get("validation", {}).get("dsr_trials")
     rep = latest_dir("*/report.md")
     tim = latest_dir("*/timing_summary.json")
     meta = json.loads((rep / "run_meta.json").read_text())
@@ -276,7 +289,8 @@ def main() -> None:
             "vol_target_enabled": cfg.get("regime", {}).get(
                 "vol_target_enabled"),
             "no_trade_tau": cfg.get("validation", {}).get("no_trade_tau"),
-            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "dsr_trials": dsr_trials,
+            "dsr_trials_legacy": dsr_trials_legacy,
             "min_weight": cfg.get("constraints", {}).get("min_weight"),
             "hrp_min_weight_exempt": cfg.get("constraints", {}).get(
                 "hrp_min_weight_exempt"),
@@ -296,6 +310,19 @@ def main() -> None:
             ticker: clase
             for clase, tickers in (cfg.get("asset_classes") or {}).items()
             for ticker in tickers
+        },
+        # Aditivo Fase 0 v3: registro/definiciones corregidas.
+        "registro": _reg,
+        "definiciones": {
+            "turnover": "una vía: media mensual de (1/2)Σ|Δw| × 12 "
+                        "(valores históricos sin cambio; antes la ablación "
+                        "los declaraba Σ|Δw|, que sería el doble)",
+            "dsr": "N y V del registro de experimentos "
+                   "(configuraciones distintas OOS, cota inferior); "
+                   "dsr_legacy reproduce el N=35 anterior",
+            "montecarlo_vol": "los 4 métodos comparten mu y vol del "
+                              "portafolio (modelo); ver base_vol por fila "
+                              "e IC95 de Monte Carlo",
         },
         "topes": {
             "sector_cap": cfg.get("constraints", {}).get("sector_cap"),
@@ -324,7 +351,9 @@ def main() -> None:
             "universe_mode": meta.get("universe_mode"),
             "weekly_universes": cfg.get("weekly_universes"),
             "no_trade_tau": cfg.get("validation", {}).get("no_trade_tau"),
-            "dsr_trials": cfg.get("validation", {}).get("dsr_trials"),
+            "dsr_trials": dsr_trials,
+            "dsr_trials_legacy": dsr_trials_legacy,
+            "turnover_definicion": "una vía: media mensual de (1/2)Σ|Δw| × 12",
             "fetched_at_utc": meta.get("fetched_at_utc"),
             "data_sources": meta.get("data_sources"),
             "cache_fallback_tickers": meta.get(

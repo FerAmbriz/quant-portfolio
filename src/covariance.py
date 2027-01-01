@@ -24,8 +24,9 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 from sklearn.covariance import LedoitWolf
+
+from .garch import fit_garch11
 
 TD = 252
 
@@ -133,7 +134,10 @@ def black_litterman(cov: pd.DataFrame, cfg: dict, views=None,
       mu = [(tau Sigma)^-1 + P' Omega^-1 P]^-1
            [(tau Sigma)^-1 Pi + P' Omega^-1 Q]
     Sin views devuelve exactamente Pi. Devuelve dict con mu, pi, w_ref y
-    cov_posterior = Sigma + M (incertidumbre de mu)."""
+    cov_posterior = Sigma + M (incertidumbre de mu), donde M es la
+    covarianza posterior de mu: sin views M = tau*Sigma, luego
+    cov_posterior = (1+tau)*Sigma (Fase 0 v3: antes devolvía Sigma,
+    inconsistente con la fórmula declarada, auditoría v3 §3.1)."""
     bl = (cfg.get("estimation", {}) or {}).get("bl", {}) or {}
     delta = float(bl.get("delta", 2.5))
     tau = float(bl.get("tau", 0.05))
@@ -145,7 +149,9 @@ def black_litterman(cov: pd.DataFrame, cfg: dict, views=None,
     if views is None:
         return {"mu": pd.Series(pi, index=tickers),
                 "pi": pd.Series(pi, index=tickers), "w_ref": w_ref,
-                "cov_posterior": cov.copy()}
+                "cov_posterior": pd.DataFrame(
+                    (1.0 + tau) * (S + S.T) / 2, index=tickers,
+                    columns=tickers)}
     P, Q = views[0], np.asarray(views[1], dtype=float)
     P = np.atleast_2d(np.asarray(P, dtype=float))
     omega = (np.diag(tau * np.diag(P @ S @ P.T)) if len(views) < 3
@@ -157,7 +163,9 @@ def black_litterman(cov: pd.DataFrame, cfg: dict, views=None,
     mu = M @ (tauS_inv @ pi + P.T @ omega_inv @ Q)
     return {"mu": pd.Series(mu, index=tickers),
             "pi": pd.Series(pi, index=tickers), "w_ref": w_ref,
-            "cov_posterior": pd.DataFrame(S + M, index=tickers, columns=tickers)}
+            "cov_posterior": pd.DataFrame(
+                (S + S.T) / 2 + (M + M.T) / 2, index=tickers,
+                columns=tickers)}
 
 
 def momentum_views(returns: pd.DataFrame, pi: pd.Series, cfg: dict):
@@ -261,34 +269,17 @@ def ewma_vols(returns: pd.DataFrame, halflife: int = 60) -> pd.Series:
 
 
 def garch_vols(returns: pd.DataFrame) -> pd.Series:
-    """Vol anualizada GARCH(1,1) por activo (MLE gaussiano, pronóstico a
-    1 día). Si la optimización falla o alpha+beta>=1, cae a EWMA para
-    ese activo (documentado; no se inventa un número)."""
+    """Vol anualizada GARCH(1,1) por activo: pronóstico a 1 día con la
+    ÚLTIMA varianza filtrada sigma2_T (implementación compartida
+    src/garch.py, Fase 0 v3; antes usaba var0 muestral, auditoría §3.1).
+    Si MLE no converge, cae a EWMA para ese activo (documentado)."""
     fallback = ewma_vols(returns)
     out = {}
     for t in returns.columns:
         r = returns[t].dropna().values
-        r = r - r.mean()
-        var0 = r.var()
-        def nll(p):
-            omega, alpha, beta = p
-            if omega <= 0 or alpha < 0 or beta < 0 or alpha + beta >= 0.999:
-                return 1e10
-            sig2 = np.empty(len(r))
-            sig2[0] = var0
-            for i in range(1, len(r)):
-                sig2[i] = omega + alpha * r[i - 1] ** 2 + beta * sig2[i - 1]
-            return 0.5 * np.sum(np.log(sig2) + r ** 2 / sig2)
-        try:
-            res = minimize(nll, [var0 * 0.05, 0.08, 0.87], method="Nelder-Mead",
-                           options={"maxiter": 400, "xatol": 1e-8, "fatol": 1e-6})
-            omega, alpha, beta = res.x
-            if not res.success or alpha + beta >= 0.999 or omega <= 0:
-                raise RuntimeError("GARCH no convergió")
-            sig2_next = omega + alpha * r[-1] ** 2 + beta * var0
-            out[t] = float(np.sqrt(sig2_next * TD))
-        except Exception:  # noqa: BLE001 - fallback documentado
-            out[t] = float(fallback[t])
+        f = fit_garch11(r)
+        out[t] = float(f["sigma_next"] * np.sqrt(TD)) if f["convergio"] \
+            else float(fallback[t])
     return pd.Series(out)
 
 

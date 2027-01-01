@@ -9,7 +9,7 @@ weight (1/N) sigue ganando en Sharpe fuera de muestra en ambos universos
 (combined 0.960 y etf_clean 0.623 en la ablación tau=0; con no-trade
 adoptado, 0.981/0.642) y **ningún método de complejidad lo superó de
 forma significativa** (IC95 block/estacionario incluyen 0; en etf_clean
-ningún DSR llega a 0.95 tras 35 ensayos). Los defaults se quedan en v1
+ningún DSR llega a 0.95 con el conteo honesto del registro, N=195 ensayos; el N=35 anterior subestimaba la selección, ver Fase 0 abajo). Los defaults se quedan en v1
 donde faltó evidencia. Solo entraron dos cambios con evidencia: HRP
 exento de posición mínima (fase 3) y zona no-trade τ=5% (fase 5).
 Candidatos no demostrados: cvxpy γ_turnover=0.02 y NCO.
@@ -19,6 +19,44 @@ etf_clean 1/N 0.595 vs moderado 0.557 (OOS semanal etf_clean desde
 2013 y combined desde 2016: no comparable entre universos; la
 comparación con OOS común es la ablación).
 
+## Fase 0 v3 — correcciones de auditoría + registro (2026-12-31)
+
+Auditoría completa en `reports/auditoria_v3.md`. Correcciones (con tests
+de regresión en `tests/unit_fase0.py`, corridos por `tests/smoke.py`):
+HMM en espacio logarítmico con piso de varianza relativo (antes: probs
+NaN ante outlier + varianza colapsada); una sola implementación GARCH
+(`src/garch.py`, pronóstico con sigma2_T filtrada; antes
+`covariance.garch_vols` usaba la varianza muestral); BL sin views
+devuelve cov_posterior=(1+tau)Sigma como declara su fórmula;
+`_apply_caps` verifica factibilidad/convergencia y lanza en vez de
+renormalizar violando topes; recorte PSD reporta magnitud (log +
+`psd_clip_report`); una estrategia infactible en walk-forward (p. ej.
+mean-CVaR) queda registrada como fallida (NaN + motivo) sin abortar la
+corrida ni inventar pesos.
+
+**Turnover = una vía** en todo el sistema: media mensual de (1/2)Σ|Δw|
+× 12. Los valores históricos no cambian; la ablación v2 los declaraba
+Σ|Δw| por error (eso sería el doble). Costos sobre el nocional Σ|Δw|.
+
+**Registro de experimentos** (`src/registry.py`,
+`reports/experiment_registry.jsonl`, append-only): backfill histórico
+de 287 entradas (ablación 153, sleeves/ventanas 86, PR B CAPM 48) =
+**195 ensayos distintos** deduplicados por configuración canónica
+(re-evaluar un baseline no cuenta dos veces; fallidos/descartados sí;
+cota inferior: la exploración pre-registro no está). La corrida semanal
+añade entradas `live` idempotentes. El DSR lee N y V del registro y
+reporta el legacy N=35 al lado: combined 1/N 0.992→0.922, moderado
+0.953→0.757; etf_clean 1/N 0.925→0.582, moderado 0.903→0.526, SPY
+0.979→0.789 (corte 2026-12-31). **Ningún DSR llega a 0.95 con el conteo
+honesto.** PBO/CPCV queda para la Fase 2 v3 (no implementado aquí).
+
+**Monte Carlo comparable**: los 4 métodos comparten mu y vol del
+portafolio (bootstrap escala desviaciones; FHS escala omega/sigma_next
+para igualar su vol incondicional a la del modelo, preservando el
+arranque condicional). Cada fila trae `base_vol`, vol objetivo e IC95
+de Monte Carlo (binomial/estadístico de orden) para prob. de pérdida,
+p5 y mediana.
+
 ## Uso
 ```bash
 python3 -m venv .venv
@@ -27,7 +65,8 @@ python3 -m venv .venv
 .venv/bin/python run_weekly.py --fresh    # fuerza descarga Yahoo (fallback caché)
 .venv/bin/python run_weekly.py --skip-backtest
 .venv/bin/python run_timing.py            # regímenes/riesgo dinámico + score legado
-.venv/bin/python tests/smoke.py           # verificaciones + unitarios v2
+.venv/bin/python tests/smoke.py           # verificaciones + unitarios v2/Fase 0
+.venv/bin/python scripts/backfill_registry.py  # backfill histórico del registro (idempotente)
 .venv/bin/python tests/smoke_timing.py    # sin look-ahead (truncamiento)
 .venv/bin/python scripts/check_weights.py # suma/topes/sin polvo en perfiles
 .venv/bin/python scripts/export_frontend_data.py  # -> frontend/data/latest.json
@@ -65,16 +104,16 @@ Seleccionable en `config.yaml`; **defaults = v1 salvo evidencia OOS**
 | Motor | `slsqp` (utilidad+entropía) | cvxpy utilidad −γ_L2‖w‖²−γ_turn‖w−w_prev‖₁ (γ_turn=0.02 elegido por turnover), robusto SOCP κ=1, mean-CVaR 95%, NCO por clusters |
 | Régimen | apagado | HMM multivariado filtrado (log-VIX, vol21, crédito HYG/IEF, curva, absorción), Σ_t=Σ p_kΣ_k, vol targeting s=min(1,10%/σ_p) a SHY |
 | Rebalanceo | no-trade τ=5% | τ∈{0,2%,5%} ablacionado; operar solo si max\|w_deriv−w_obj\|>τ |
-| Validación | DSR N=35, bootstrap estacionario, breakeven vs 1/N | conteo de ensayos documentado en config |
+| Validación | DSR con N/V del registro de experimentos (N=195 al 2026-12-31; legacy N=35 al lado), bootstrap estacionario, breakeven vs 1/N | PBO/CPCV pendiente (Fase 2 v3) |
 | Riesgo | VaR hist/param + EVT POT-GPD + factores proxy | backtest causal Kupiec/Christoffersen |
-| Monte Carlo | normal/t/bootstrap/FHS GARCH (50k, mismo μ) | FHS EWMA opcional |
+| Monte Carlo | normal/t/bootstrap/FHS GARCH (50k, mismo μ **y misma vol del modelo**, IC95 MC) | FHS EWMA opcional; `mc_align_vol_model=false` = vol histórica bootstrap/FHS (etiquetado) |
 | Ranking | score documentado + IC/ICIR causal | IC≈0: diagnóstico, no señal |
 
 Módulos (`src/`): `data` ingesta/validación · `stats_eda` EDA/pruebas ·
 `covariance` μ/Σ v1+v2 · `optimize` SLSQP/HRP/topes · `optimize_cvxpy`
 cvxpy/robusto/mean-CVaR/NCO · `regime` HMM multivariado/Σ régimen/vol
 target · `timing` score legado + HMM · `risk` VaR/EVT/factores/estrés ·
-`montecarlo` normal/t/bootstrap/FHS · `backtest` walk-forward con
+`garch` GARCH(1,1) único compartido · `registry` registro de experimentos JSONL · `montecarlo` normal/t/bootstrap/FHS · `backtest` walk-forward con
 deriva, no-trade, DSR, bootstrap estacionario, breakeven · `ranking`
 score + IC · `report` informe A-I.
 

@@ -80,6 +80,22 @@ def _apply_caps(w: np.ndarray, tickers, cfg, fixed_zero=None) -> np.ndarray:
     espacio en todos sus topes. HRP crudo no conoce restricciones."""
     caps = np.array([b[1] for b in _bounds(tickers, cfg)])
     groups = cap_groups(tickers, cfg)
+    # Fase 0 v3: factibilidad previa explícita (antes el bucle podía salir
+    # sin converger y renormalizar en silencio violando topes, §3.2).
+    caps_eff = caps.copy()
+    if fixed_zero is not None:
+        caps_eff = np.where(fixed_zero, 0.0, caps_eff)
+    if caps_eff.sum() < 1.0 - 1e-12:
+        raise RuntimeError(
+            f"_apply_caps infactible: suma de topes por activo "
+            f"{caps_eff.sum():.4f} < 1")
+    for _name, idx, cap in groups:
+        fuera = np.ones(len(tickers), dtype=bool); fuera[idx] = False
+        maximo = cap + caps_eff[fuera].sum()
+        if maximo < 1.0 - 1e-12:
+            raise RuntimeError(
+                f"_apply_caps infactible: tope {_name}={cap:.4f} + topes "
+                f"fuera del grupo {caps_eff[fuera].sum():.4f} < 1")
     out = np.clip(w, 0, None)
     if fixed_zero is not None:
         out = np.where(fixed_zero, 0.0, out)  # podadas por min_weight: no resucitan
@@ -119,7 +135,21 @@ def _apply_caps(w: np.ndarray, tickers, cfg, fixed_zero=None) -> np.ndarray:
             raise RuntimeError("Sin espacio para redistribuir bajo topes "
                                "(¿topes de grupo incompatibles con suma 1?)")
         out += excess * room / room.sum()
-    return out / out.sum()
+    out = out / out.sum()
+    # Verificación final: nunca devolver pesos que violen topes en silencio.
+    viol = [float(np.max(out - caps)) if len(out) else 0.0,
+            float(-np.min(out)) if len(out) else 0.0,
+            abs(float(out.sum()) - 1.0)]
+    for _name, idx, cap in groups:
+        viol.append(float(out[idx].sum() - cap))
+    if fixed_zero is not None and fixed_zero.any():
+        viol.append(float(np.max(np.abs(out[fixed_zero]))))
+    if not np.isfinite(out).all() or max(viol) > 1e-9:
+        raise RuntimeError(
+            f"_apply_caps no convergió a un punto factible "
+            f"(violación máxima {max(viol):.3e}); no se devuelven pesos "
+            f"que violen topes en silencio")
+    return out
 
 
 def apply_min_weight(w: np.ndarray, tickers, cfg) -> np.ndarray:

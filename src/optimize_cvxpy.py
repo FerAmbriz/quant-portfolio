@@ -35,6 +35,8 @@ con topes consolidados como restricciones lineales en pesos-cluster.
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
@@ -47,11 +49,38 @@ def _cfg_opt(cfg: dict) -> dict:
     return (cfg.get("optimizer", {}) or {})
 
 
-def _psd(S: np.ndarray) -> np.ndarray:
+_log = logging.getLogger(__name__)
+
+
+def psd_clip_report(S: np.ndarray) -> tuple[np.ndarray, dict]:
+    """Proyección PSD por recorte de eigenvalores + magnitud del recorte.
+
+    Fase 0 v3 (auditoría §3.2): antes el recorte enmascaraba una Sigma
+    no-PSD sin reportarla. Devuelve (S_psd, info) con eigen_min, masa
+    recortada sum|lambda_-| y su tamaño relativo a la traza; _psd loguea
+    warning si el recorte es material (>1e-10 relativo)."""
     S = (S + S.T) / 2
     vals, vecs = np.linalg.eigh(S)
-    vals = np.clip(vals, 0, None)
-    return vecs @ np.diag(vals) @ vecs.T
+    neg = vals[vals < 0]
+    clip = float(-neg.sum()) if len(neg) else 0.0
+    traza = float(np.trace(S))
+    info = {"eigen_min": float(vals.min()) if len(vals) else 0.0,
+            "n_eigen_negativos": int(len(neg)),
+            "masa_recortada": clip,
+            "masa_recortada_rel_traza": clip / traza if traza > 0 else clip}
+    return vecs @ np.diag(np.clip(vals, 0, None)) @ vecs.T, info
+
+
+def _psd(S: np.ndarray) -> np.ndarray:
+    out, info = psd_clip_report(S)
+    _psd.last_info = info  # inspeccionable sin romper la API
+    if info["masa_recortada_rel_traza"] > 1e-10:
+        _log.warning(
+            "_psd recortó eigenvalores negativos: eigen_min=%.3e, "
+            "masa=%.3e (%.3e de la traza); Sigma de entrada no era PSD",
+            info["eigen_min"], info["masa_recortada"],
+            info["masa_recortada_rel_traza"])
+    return out
 
 
 def _solve_cvxpy(prob) -> np.ndarray:

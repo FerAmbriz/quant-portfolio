@@ -8,14 +8,26 @@ simulation): residuos estandarizados z de un GARCH(1,1)/EWMA por serie,
 block bootstrap pareado de z y reconstruccion con volatilidad dinamica
 sigma_t que evoluciona con los shocks simulados. Todos usan el MISMO
 retorno esperado (portafolio y SPY): bootstrap y FHS se recentran a ese
-mu para no heredar la media del periodo histórico. 50,000 trayectorias,
-semilla fija.
+mu para no heredar la media del periodo histórico.
+
+Fase 0 v3 (auditoría §3.3): también comparten la VOLATILIDAD del
+portafolio (antes normal/t usaban la vol del modelo y bootstrap/FHS la
+histórica: parte de la diferencia entre métodos era diferencia de vol).
+Con validation.mc_align_vol_model=true (default): bootstrap escala las
+desviaciones del portafolio a la vol del modelo (SPY queda en su vol
+histórica, como en normal/t; la correlación se preserva por escala
+diagonal) y FHS escala omega/sigma_next para que su vol INCONDICIONAL
+sea la del modelo, preservando el ratio condicional sigma_next/
+incondicional (si hoy hay estrés, arranca alto y revierte). Cada fila
+reporta vol_portafolio_anual_objetivo y la base de vol del método, más
+IC95 de Monte Carlo (binomial para prob. de pérdida; estadístico de
+orden para p5/mediana). 50,000 trayectorias, semilla fija.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
+from .garch import fit_garch11  # noqa: F401  (re-export: única impl.)
 
 HORIZONS = {"1_mes": 21, "3_meses": 63, "6_meses": 126, "12_meses": 252}
 PCTS = [5, 10, 25, 50, 75, 90, 95]
@@ -33,6 +45,19 @@ def _summarize(paths_ret: np.ndarray, spy_ret: np.ndarray, capital: float) -> di
     out["mediana_usd"] = float(capital * (1 + out["p50"]))
     out["p5_usd"] = float(capital * (1 + out["p5"]))
     out["p95_usd"] = float(capital * (1 + out["p95"]))
+    # IC95 de Monte Carlo (Fase 0 v3): error de simulación, no de modelo.
+    n = len(paths_ret)
+    se_p = float(np.sqrt(out["prob_perdida"] * (1 - out["prob_perdida"]) / n))
+    out["prob_perdida_se"] = se_p
+    out["prob_perdida_ic95_lo"] = float(max(0.0, out["prob_perdida"] - 1.96 * se_p))
+    out["prob_perdida_ic95_hi"] = float(min(1.0, out["prob_perdida"] + 1.96 * se_p))
+    for q, nombre in ((0.05, "p5"), (0.50, "p50")):
+        delta = 1.96 * np.sqrt(q * (1 - q) / n)  # rango binomial del cuantil
+        lo = float(np.percentile(paths_ret, max(q - delta, 0.0) * 100))
+        hi = float(np.percentile(paths_ret, min(q + delta, 1.0) * 100))
+        out[f"{nombre}_ic95_lo"], out[f"{nombre}_ic95_hi"] = lo, hi
+        out[f"{nombre}_se"] = float((hi - lo) / (2 * 1.96))
+    out["n_trayectorias"] = int(n)
     return out
 
 
@@ -73,7 +98,17 @@ def simulate(port_hist: pd.Series, spy_hist: pd.Series, mu_ann: float,
     draws_t = mu_d + (z @ chol.T) / np.sqrt(g)
     cum_t = np.cumprod(1 + draws_t, axis=1) - 1
     # --- block bootstrap pareado ---
+    align = bool((cfg.get("validation", {}) or {}).get(
+        "mc_align_vol_model", True))
     hist = _recenter(both.values, mu_d)
+    vol_hist_port = float(both.iloc[:, 0].std(ddof=1) * np.sqrt(252))
+    escala_boot = float(vol_ann / vol_hist_port) if align and vol_hist_port > 0 else 1.0
+    if escala_boot != 1.0:
+        # escalar solo desviaciones del portafolio: mu intacto, SPY intacto,
+        # correlación preservada (escala diagonal positiva)
+        hist = hist.copy()
+        hist[:, 0] = mu_d[0] + (hist[:, 0] - mu_d[0]) * escala_boot
+        hist = np.maximum(hist, -0.999)
     block = cfg["mc_block_days"]
     n_blocks = int(np.ceil(max_days / block))
     starts = rng.integers(0, len(hist) - block, size=(n, n_blocks))
@@ -81,62 +116,36 @@ def simulate(port_hist: pd.Series, spy_hist: pd.Series, mu_ann: float,
     cum_b = np.cumprod(1 + hist[idx], axis=1) - 1
     # --- FHS GARCH/EWMA (fase 5): mismo mu_d, vol dinamica ---
     draws_fhs, fhs_info = fhs_daily_paths(
-        both.iloc[:, 0], both.iloc[:, 1], mu_d, cfg, rng, n, max_days)
+        both.iloc[:, 0], both.iloc[:, 1], mu_d, cfg, rng, n, max_days,
+        vol_objetivo_diaria_port=(vol_ann / np.sqrt(252)) if align else None)
     cum_fhs = np.cumprod(1 + draws_fhs, axis=1) - 1
+    base_vol = {
+        "normal": "modelo (escalada)",
+        "t_student": "modelo (escalada)",
+        "block_bootstrap": "modelo (desviaciones escaladas)" if align
+                           else "historica (sin escalar)",
+        "fhs_garch": "modelo incondicional (condicional arranca en "
+                     "sigma_next escalada)" if align
+                     else "historica/condicional GARCH (sin escalar)",
+    }
     for method, cum_all in [("normal", cum), ("t_student", cum_t),
                             ("block_bootstrap", cum_b),
                             ("fhs_garch", cum_fhs)]:
         for hname, days in HORIZONS.items():
             s = _summarize(cum_all[:, days - 1, 0], cum_all[:, days - 1, 1], capital)
-            rows.append({"metodo": method, "horizonte": hname, **s})
+            rows.append({"metodo": method, "horizonte": hname, **s,
+                         "vol_portafolio_anual_objetivo": float(vol_ann),
+                         "vol_historica_portafolio_anual": vol_hist_port,
+                         "base_vol": base_vol[method]})
     df = pd.DataFrame(rows)
     df.attrs["df_t"] = df_t
     df.attrs["fhs"] = fhs_info
+    df.attrs["mc_align_vol_model"] = align
+    df.attrs["escala_bootstrap_vol"] = escala_boot
     return df
 
 
 # --- Fase 5: FHS (filtered historical simulation) -------------------------
-
-def fit_garch11(r: np.ndarray) -> dict:
-    """GARCH(1,1) MLE gaussiano sobre retornos demeaned.
-    sigma2_t = omega + alpha e_{t-1}^2 + beta sigma2_{t-1}, con
-    sigma2_0 = varianza muestral. Devuelve parametros, sigma filtrada
-    (pronostico para cada t con pasado < t... sigma_t usa e_{t-1}) y
-    sigma_next (pronostico a 1 dia tras la muestra). Si MLE falla,
-    parametros EWMA-like documentados (alpha=0.06, beta=0.94)."""
-    e = np.asarray(r, dtype=float)
-    e = e - e.mean()
-    var0 = float(e.var())
-
-    def filtrar(omega, alpha, beta):
-        sig2 = np.empty(len(e))
-        sig2[0] = var0
-        for i in range(1, len(e)):
-            sig2[i] = omega + alpha * e[i - 1] ** 2 + beta * sig2[i - 1]
-        return sig2
-
-    def nll(p):
-        omega, alpha, beta = p
-        if omega <= 0 or alpha < 0 or beta < 0 or alpha + beta >= 0.999:
-            return 1e10
-        sig2 = filtrar(omega, alpha, beta)
-        return 0.5 * float(np.sum(np.log(sig2) + e ** 2 / sig2))
-
-    res = minimize(nll, [var0 * 0.05, 0.08, 0.87], method="Nelder-Mead",
-                   options={"maxiter": 600, "xatol": 1e-10, "fatol": 1e-8})
-    omega, alpha, beta = (float(x) for x in res.x)
-    ok = bool(res.success and omega > 0 and alpha >= 0 and beta >= 0
-              and alpha + beta < 0.999)
-    if not ok:  # fallback documentado, no se inventa precision
-        alpha, beta = 0.06, 0.94
-        omega = var0 * (1 - alpha - beta) if alpha + beta < 1 else var0 * 0.01
-        omega = max(omega, var0 * 1e-4)
-    sig2 = filtrar(omega, alpha, beta)
-    sig2_next = omega + alpha * e[-1] ** 2 + beta * sig2[-1]
-    return {"omega": omega, "alpha": alpha, "beta": beta,
-            "sigma": np.sqrt(sig2), "sigma_next": float(np.sqrt(sig2_next)),
-            "convergio": ok, "media": float(np.mean(r))}
-
 
 def _ewma_filter(r: np.ndarray, lam: float) -> dict:
     """Filtro EWMA RiskMetrics: sigma2_t = lam sigma2_{t-1} +
@@ -157,7 +166,9 @@ def _ewma_filter(r: np.ndarray, lam: float) -> dict:
 def fhs_daily_paths(port_hist: pd.Series, spy_hist: pd.Series,
                     mu_d: np.ndarray, cfg: dict,
                     rng: np.random.Generator, n: int,
-                    max_days: int) -> tuple[np.ndarray, dict]:
+                    max_days: int,
+                    vol_objetivo_diaria_port: float | None = None,
+                    ) -> tuple[np.ndarray, dict]:
     """Trayectorias diarias FHS bivariadas (portafolio, SPY).
 
     1) Filtro GARCH(1,1) (o EWMA, config validation.fhs_method) por
@@ -189,10 +200,28 @@ def fhs_daily_paths(port_hist: pd.Series, spy_hist: pd.Series,
     starts = rng.integers(0, len(Z) - block, size=(n, n_blocks))
     idx = (starts[:, :, None] + np.arange(block)).reshape(n, -1)[:, :max_days]
     z_sim = Z[idx]                                   # (n, dias, 2)
-    omega = np.array([f["omega"] for f in filtros])
-    alpha = np.array([f["alpha"] for f in filtros])
-    beta = np.array([f["beta"] for f in filtros])
-    sig2 = np.tile(np.array([f["sigma_next"] ** 2 for f in filtros]), (n, 1))
+    omega = np.array([f["omega"] for f in filtros], dtype=float)
+    alpha = np.array([f["alpha"] for f in filtros], dtype=float)
+    beta = np.array([f["beta"] for f in filtros], dtype=float)
+    sigma_next = np.array([f["sigma_next"] for f in filtros], dtype=float)
+    # Fase 0 v3: alinear vol incondicional del portafolio a la del modelo
+    # escalando omega y sigma_next por s^2/s (alpha/beta intactos: la
+    # trayectoria sigma_t escala exactamente por s, ratio condicional
+    # sigma_next/incondicional preservado). SPY sin escalar.
+    escala_vol = 1.0
+    vol_inc_antes = None
+    if vol_objetivo_diaria_port:
+        f0 = filtros[0]
+        if f0["omega"] > 0 and f0["alpha"] + f0["beta"] < 0.999:
+            vol_inc_antes = float(np.sqrt(
+                f0["omega"] / (1 - f0["alpha"] - f0["beta"])))
+        else:  # EWMA: incondicional no definida; referencia = std histórica
+            vol_inc_antes = float(both.iloc[:, 0].std(ddof=1))
+        if vol_inc_antes > 0:
+            escala_vol = float(vol_objetivo_diaria_port / vol_inc_antes)
+            omega[0] *= escala_vol ** 2
+            sigma_next[0] *= escala_vol
+    sig2 = np.tile(sigma_next ** 2, (n, 1))
     draws = np.empty((n, max_days, 2))
     for t in range(max_days):
         shock = np.sqrt(sig2) * z_sim[:, t, :]
@@ -200,6 +229,10 @@ def fhs_daily_paths(port_hist: pd.Series, spy_hist: pd.Series,
         sig2 = omega + alpha * shock ** 2 + beta * sig2
     info = {f"fhs_{k}": [float(f[k]) for f in filtros]
             for k in ("omega", "alpha", "beta", "sigma_next")}
+    info["fhs_escala_vol_portafolio"] = escala_vol
+    info["fhs_vol_incondicional_antes_anual"] = (
+        vol_inc_antes * np.sqrt(252) if vol_inc_antes else None)
+    info["fhs_sigma_next_escalada_anual"] = float(sigma_next[0] * np.sqrt(252))
     info["fhs_metodo"] = vcfg.get("fhs_method", "garch")
     info["fhs_convergio"] = [bool(f["convergio"]) for f in filtros]
     return np.maximum(draws, -0.999), info

@@ -4,6 +4,33 @@ Reglas: ningún modelo reemplaza al baseline v1 sin evidencia OOS; cero look-ahe
 (HMM solo probabilidades filtradas); parámetros en config.yaml + run_meta.json;
 misma descarga de datos por comparación; semillas fijas (seed 20261229).
 
+> **Nota de corrección Fase 0 v3 (2026-12-31, auditoría `reports/auditoria_v3.md`):**
+> 1. **Turnover**: todos los valores de turnover de este documento y del
+>    dashboard son **una vía**, media mensual de (1/2)Σ|Δw| × 12, como
+>    siempre calculó el código. La declaración original "(Σ|Δw|)" era
+>    incorrecta: Σ|Δw| anual sería el **doble** de cada valor publicado.
+>    Los valores no cambian; cambia la etiqueta. El costo se cobra sobre
+>    el nocional Σ|Δw| (dos vías), como siempre.
+> 2. **DSR**: el N=35 usado en la fase 5 era un conteo de memoria que
+>    omitía sleeves solo_etfs/solo_acciones, ventana expanding, PR B CAPM
+>    (24 celdas) y rejillas gamma/tau completas, y V venía de la tabla
+>    final, no de esos ensayos. Con el registro de experimentos
+>    (`reports/experiment_registry.jsonl`, 287 entradas históricas /
+>    **195 ensayos distintos**, cota inferior) y V de los Sharpe de esos
+>    ensayos (SR0 anual 0.239→0.539 combined), el DSR al corte 2026-12-31
+>    baja: combined 1/N 0.992→**0.922**, moderado 0.953→**0.757**;
+>    etf_clean 1/N 0.925→**0.582**, moderado 0.903→**0.526**, SPY
+>    0.979→**0.789**. **Ningún DSR llega a 0.95 con el conteo honesto en
+>    ningún universo**: la conclusión "1/N gana en Sharpe puntual, sin
+>    significancia tras selección" se refuerza; lo que se retira es la
+>    lectura de que 1/N combined superaba el umbral DSR.
+> 3. **Monte Carlo**: normal/t usaban la vol del modelo y bootstrap/FHS
+>    la histórica; desde Fase 0 los cuatro comparten mu y vol del
+>    portafolio (bootstrap escala desviaciones, FHS su vol incondicional)
+>    y reportan IC95 de Monte Carlo. Los p5 bootstrap/FHS anteriores no
+>    son comparables 1:1 con los nuevos (ver antes/después en la corrida
+>    Fase 0 del reporte semanal).
+
 ## v1_baseline (protocolo inicial, 2026-12-31)
 
 - Código: main tras merge PR A (dab5043; contenido local f0ec7fe).
@@ -11,7 +38,7 @@ misma descarga de datos por comparación; semillas fijas (seed 20261229).
 - Config sha256: f30353eaf2e695749bb9fcf0eac9f31d9718a4d7355017306aa8c297c25b2f2d
 - Universo combined: 18 ETFs + 28 acciones. Walk-forward rodante mensual,
   costos 5+5 bps con deriva, Sharpe/Sortino con serie diaria rf.
-- Turnover anualizado = rotación mensual media × 12 (Σ|Δw|).
+- Turnover anualizado = rotación mensual media × 12, UNA VÍA: (1/2)Σ|Δw| mensual × 12 (ver nota de corrección Fase 0 abajo).
 - Posiciones >1%: pesos actuales del portafolio (weights.csv), no promedio OOS.
 - IC95: block bootstrap pareado ΔSharpe vs equal_weight (1/N).
 

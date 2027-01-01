@@ -136,16 +136,17 @@ export function TurnoverDsrBreakeven({
     ? [0, 1.05]
     : [Math.min(0, ...vals) * 1.15, Math.max(0.1, ...vals) * 1.15];
   const x = scaleLinear().domain(dom).range([0, iw]);
+  const nTrials = dsr.find((d) => isNum(d.n_trials))?.n_trials;
   const subtitles = {
-    turnover: "Rotación anualizada tras no-trade τ=5%: el moderado bajó de 1,12 a ~0,52 en combined sin perder Sharpe.",
-    dsr: "Deflated Sharpe Ratio penalizando 35 estrategias evaluadas, asimetría y curtosis. Sobre 0,95 sería evidencia fuerte; casi nadie llega.",
+    turnover: "Rotación anualizada UNA VÍA ((1/2)Σ|Δw| mensual × 12) tras no-trade τ=5%: el moderado bajó de 1,12 a ~0,52 en combined sin perder Sharpe.",
+    dsr: `Deflated Sharpe Ratio penalizando ${isNum(nTrials) ? Math.round(nTrials) : 35} ensayos del registro de experimentos (antes N=35 de memoria: subestimaba la selección), asimetría y curtosis. Sobre 0,95 sería evidencia fuerte; con el conteo honesto nadie llega.`,
     breakeven: "Costo por operación al que cada estrategia empataría a 1/N en Sharpe. Negativo = ya pierde a costo cero; sin raíz = ni subsidiada empata.",
   } as const;
   return (
     <ChartFrame
       title="Costo operativo y evidencia ajustada por selección"
       subtitle={subtitles[mode]}
-      footnote="Breakeven calculado contra 1/N en la validación fase 5; donde no hay raíz en [−200, 200] bps se anota el texto, no una barra en cero."
+      footnote="Turnover una vía (1/2)Σ|Δw| anualizado. Breakeven calculado contra 1/N; donde no hay raíz en [−200, 200] bps se anota el texto, no una barra en cero. DSR honesto desde el registro (Fase 0); el legacy N=35 va en la tabla de validación."
       controls={
         <Segmented ariaLabel="Métrica operativa" value={mode} onChange={setMode}
           options={[

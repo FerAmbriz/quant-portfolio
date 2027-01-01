@@ -134,7 +134,7 @@ export default function Page() {
           <span>Corte de datos <b className="mono">{fechaLarga(data.meta.as_of)}</b></span>
           <span>^IRX <b className="mono">{pct(data.meta.rf, 2)}</b></span>
           <span>no-trade τ <b className="mono">{pct(data.meta.no_trade_tau ?? 0.05, 0)}</b></span>
-          <span>DSR N <b className="mono">{int(data.meta.dsr_trials ?? 35)}</b></span>
+          <span>DSR N (registro) <b className="mono">{int(data.meta.dsr_trials ?? 35)}</b></span>
           <span>Costos <b className="mono">{int(data.meta.costos_bps)} bps/op.</b></span>
           <span>
             Series frescas Yahoo{" "}
@@ -202,9 +202,9 @@ export default function Page() {
             <div className="kpi-note">CAGR {pct(ewC?.cagr, 1)} · sesgo de supervivencia</div>
           </div>
           <div className="kpi">
-            <div className="kpi-label">Turnover moderado</div>
+            <div className="kpi-label">Turnover moderado (una vía)</div>
             <div className="kpi-value">{num(modC?.turnover_anual, 2)}×</div>
-            <div className="kpi-note">anual, combined, tras τ=5%</div>
+            <div className="kpi-note">anual una vía (1/2)Σ|Δw|, combined, tras τ=5%</div>
           </div>
           <div className="kpi">
             <div className="kpi-label">Régimen HMM</div>
@@ -422,19 +422,22 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
         <section id="montecarlo">
           <SectionHead no="05" id="montecarlo" title="Monte Carlo" />
           <p className="verdict-line">
-            <strong>Cuatro motores, un mismo μ:</strong> las diferencias que ves son
-            forma de cola, no optimismo escondido. El bootstrap recentrado dejó de
-            heredar el quinquenio alcista.
+            <strong>Cuatro motores, un mismo μ y una misma vol:</strong> las
+            diferencias que ves son forma de cola, no optimismo escondido ni
+            diferencia de volatilidad (Fase 0: bootstrap/FHS se escalan a la
+            vol del modelo; antes usaban la histórica). El bootstrap
+            recentrado dejó de heredar el quinquenio alcista.
           </p>
           <MonteCarloFan montecarlo={montecarlo} />
           <DataTable
             columns={[
               { key: "metodo", label: "Motor", value: (r) => etiqueta(r.metodo), render: (r) => etiqueta(r.metodo) },
               { key: "horizonte", label: "Horizonte", value: (r) => etiqueta(r.horizonte), render: (r) => etiqueta(r.horizonte) },
-              { key: "p5", label: "p5", value: (r) => r.p5, render: (r) => pct(r.p5, 1) },
+              { key: "p5", label: "p5 [IC95 MC]", value: (r) => r.p5, render: (r) => r.p5_ic95_lo != null ? `${pct(r.p5, 1)} [${pct(r.p5_ic95_lo, 1)}, ${pct(r.p5_ic95_hi, 1)}]` : pct(r.p5, 1) },
               { key: "p50", label: "Mediana", value: (r) => r.p50, render: (r) => pct(r.p50, 1) },
+              { key: "basevol", label: "Base de vol", value: (r) => r.base_vol ?? null, render: (r) => r.base_vol ?? "—" },
               { key: "p95", label: "p95", value: (r) => r.p95, render: (r) => pct(r.p95, 1) },
-              { key: "ploss", label: "Prob. pérdida", value: (r) => r.prob_perdida, render: (r) => pct(r.prob_perdida, 1) },
+              { key: "ploss", label: "Prob. pérdida ±IC95 MC", value: (r) => r.prob_perdida, render: (r) => r.prob_perdida_se != null ? `${pct(r.prob_perdida, 1)} ±${pct(1.96 * r.prob_perdida_se, 2)}` : pct(r.prob_perdida, 1) },
               { key: "pspy", label: "Prob. superar SPY", value: (r) => r.prob_superar_spy, render: (r) => pct(r.prob_superar_spy, 1) },
             ]}
             rows={montecarlo.filter((r) => r.horizonte === "12_meses")}
@@ -481,7 +484,7 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
               { key: "vol", label: "Vol", value: (b) => b.vol, render: (b) => pct(b.vol, 1) },
               { key: "dd", label: "MaxDD", value: (b) => b.max_drawdown, render: (b) => pct(b.max_drawdown, 1) },
               { key: "calmar", label: "Calmar", value: (b) => b.calmar, render: (b) => num(b.calmar, 2) },
-              { key: "turn", label: "Turnover anual", value: (b) => b.turnover_anual, render: (b) => num(b.turnover_anual, 3) },
+              { key: "turn", label: "Turnover anual (una vía)", value: (b) => b.turnover_anual, render: (b) => num(b.turnover_anual, 3) },
               { key: "ic", label: "IC95 ΔSharpe vs 1/N", value: (b) => b.ic95_lo,
                 render: (b) => b.estrategia === "equal_weight" ? "—"
                   : `[${fmtSigned(b.ic95_lo, 2)}, ${fmtSigned(b.ic95_hi, 2)}]` },
@@ -655,7 +658,8 @@ for fecha in rebalanceos:
               ["hrp_min_weight_exempt", String(v2?.defaults.hrp_min_weight_exempt ?? true), "Adoptado"],
               ["regime_enabled (Σ HMM)", String(v2?.defaults.regime_enabled ?? false), "Apagado"],
               ["vol_target_enabled", String(v2?.defaults.vol_target_enabled ?? false), "Apagado"],
-              ["dsr_trials", int(v2?.defaults.dsr_trials as number), "Adoptado"],
+              ["dsr_trials (registro, honesto)", int(v2?.defaults.dsr_trials as number), "Adoptado"],
+              ["dsr_trials_legacy (antes)", int(v2?.defaults.dsr_trials_legacy as number), "Apagado"],
               ["seed", String(data.meta.seed), "Adoptado"],
               ["config_sha256", `${(data.meta.config_sha256 ?? "").slice(0, 16)}…`, "Adoptado"],
             ] as [string, string, string][]}
