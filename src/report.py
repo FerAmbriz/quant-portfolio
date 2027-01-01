@@ -192,6 +192,52 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
                      "conteo honesto ningún DSR llega a 0.95 en ningún "
                      "universo: la evidencia ajustada por selección es más "
                      "débil de lo publicado antes.")
+        av = validacion.get("validacion_avanzada") or {}
+        if av.get("pbo_cscv"):
+            pbo = av["pbo_cscv"]
+            L.append("\n### Validación avanzada v3 Fase V (experimental, "
+                     "diagnóstico): PBO/CPCV/purged/nested")
+            L.append(f"PBO/CSCV = {pbo['pbo']:.3f} sobre "
+                     f"{pbo['n_estrategias']} estrategias, "
+                     f"{pbo['n_combinaciones']} combinaciones IS/OOS "
+                     f"(S={pbo['n_bloques']} bloques): probabilidad de que "
+                     "la mejor estrategia de una mitad quede bajo la "
+                     "mediana en la otra. Sharpe medio de la elegida "
+                     f"{pbo['sharpe_is_elegida_media']:.2f} IS -> "
+                     f"{pbo['sharpe_oos_elegida_media']:.2f} OOS; pendiente "
+                     "de degradación "
+                     f"{pbo['degradacion_pendiente_oos_sobre_is']:.2f}. "
+                     "PBO alto = la selección entre estrategias no "
+                     "predice fuera de la mitad usada para elegir; es "
+                     "condicional al conjunto y la trayectoria "
+                     "realizados, no una probabilidad calibrada de "
+                     "fracaso futuro.")
+            if av.get("cpcv"):
+                L.append(f"CPCV: {av['cpcv']['n_splits']} splits, "
+                         f"{av['cpcv']['n_caminos']} caminos; purged CV: "
+                         f"{av['purged_cv']['n_splits']} folds con embargo. "
+                         "Miden estabilidad entre particiones; NO "
+                         "sustituyen el walk-forward cronológico causal.")
+            nest = av.get("nested_tau_perfil_moderado") or {}
+            if nest:
+                filas = {"nested_seleccion_tau": nest["nested"],
+                         **{f"fijo_{k}": v for k, v in nest["fijas"].items()},
+                         "oraculo_expost_inalcanzable":
+                             nest["oraculo_expost_inalcanzable"]}
+                ndf = pd.DataFrame(filas).T
+                L.append("\nNested walk-forward de tau (perfil moderado; "
+                         "selección solo con años anteriores al fold "
+                         "externo; oráculo = mejor ex-post por año, "
+                         "inalcanzable):")
+                L.append(table(ndf[["sharpe", "cagr", "vol",
+                                     "max_drawdown"]],
+                               pct_cols=("cagr", "vol", "max_drawdown")))
+                L.append("Frecuencia de selección inner: "
+                         + ", ".join(f"{k} {v:.0%}" for k, v in
+                                     nest["frecuencia_seleccion"].items())
+                         + ". Si nested no supera al tau fijo adoptado, "
+                         "la selección adaptativa no aporta evidencia "
+                         "para cambiar el default.")
         if validacion.get("fallos_estrategias"):
             L.append("\n### Estrategias fallidas en el walk-forward "
                      "(registradas, no abortaron la corrida)")

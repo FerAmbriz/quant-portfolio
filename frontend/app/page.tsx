@@ -475,6 +475,39 @@ def utility(w, mu, Sigma, lam, w_prev=None, gamma_turn=0.0):
             dsr={(validacion?.dsr ?? []) as Record<string, number | string | null>[]}
             breakeven={validacion?.breakeven_vs_ew as Record<string, Record<string, number | string | null>> | undefined}
           />
+          {validacion?.validacion_avanzada?.pbo_cscv && (
+            <>
+              <p className="verdict-line">
+                <strong>Validación avanzada (experimental, diagnóstico):</strong>{" "}
+                PBO/CSCV = {num(validacion.validacion_avanzada.pbo_cscv.pbo, 3)} sobre{" "}
+                {int(validacion.validacion_avanzada.pbo_cscv.n_estrategias)} estrategias
+                ({int(validacion.validacion_avanzada.pbo_cscv.n_combinaciones)} combinaciones
+                IS/OOS): la mejor estrategia en una mitad tiende a quedar bajo la mediana
+                en la otra. Sharpe medio de la elegida: {num(validacion.validacion_avanzada.pbo_cscv.sharpe_is_elegida_media, 2)} IS
+                → {num(validacion.validacion_avanzada.pbo_cscv.sharpe_oos_elegida_media, 2)} OOS.
+                CPCV: {int(validacion.validacion_avanzada.cpcv?.n_splits)} splits,{" "}
+                {int(validacion.validacion_avanzada.cpcv?.n_caminos)} caminos (estabilidad,
+                no sustituye el walk-forward cronológico).
+              </p>
+              {validacion.validacion_avanzada.nested_tau_perfil_moderado && (
+                <DataTable
+                  columns={[
+                    { key: "metodo", label: "Selección de τ (perfil moderado)", value: (r) => r.metodo },
+                    { key: "sharpe", label: "Sharpe externo", value: (r) => r.sharpe, render: (r) => num(typeof r.sharpe === "number" ? r.sharpe : null, 3) },
+                    { key: "cagr", label: "CAGR externo", value: (r) => r.cagr, render: (r) => pct(typeof r.cagr === "number" ? r.cagr : null, 1) },
+                    { key: "dd", label: "MaxDD externo", value: (r) => r.max_drawdown, render: (r) => pct(typeof r.max_drawdown === "number" ? r.max_drawdown : null, 1) },
+                  ]}
+                  rows={[
+                    { metodo: "Nested (elige τ solo con años previos)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.nested },
+                    ...Object.entries(validacion.validacion_avanzada.nested_tau_perfil_moderado.fijas ?? {})
+                      .map(([k, v]) => ({ metodo: `Fijo ${k.replace("_", "=")}`, ...v })),
+                    { metodo: "Oráculo ex-post (inalcanzable)", ...validacion.validacion_avanzada.nested_tau_perfil_moderado.oraculo_expost_inalcanzable },
+                  ] as Record<string, number | string | null>[]}
+                  rowKey={(r) => String(r.metodo)}
+                />
+              )}
+            </>
+          )}
           <DataTable
             columns={[
               { key: "estrategia", label: "Estrategia", value: (b) => etiqueta(b.estrategia),
@@ -585,7 +618,7 @@ for fecha in rebalanceos:
               <DataTable
                 columns={[
                   { key: "regla", label: "Regla de timing (validación)", value: (r) => etiqueta(r.regla), render: (r) => etiqueta(r.regla) },
-                  { key: "cagr", label: "CAGR", value: (r) => r.cagr, render: (r) => pct(r.cagr, 1) },
+                  { key: "cagr", label: "CAGR", value: (r) => r.cagr, render: (r) => pct(typeof r.cagr === "number" ? r.cagr : null, 1) },
                   { key: "sharpe", label: "Sharpe", value: (r) => r.sharpe, render: (r) => num(r.sharpe, 2) },
                   { key: "dd", label: "MaxDD", value: (r) => r.maxdd, render: (r) => pct(r.maxdd, 1) },
                 ]}
@@ -702,7 +735,7 @@ for fecha in rebalanceos:
               { key: "vol", label: "Vol anual", value: (r) => r.vol_anual, render: (r) => pct(r.vol_anual, 1) },
               { key: "skew", label: "Asimetría", value: (r) => r.skew, render: (r) => num(r.skew, 2) },
               { key: "kurt", label: "Curtosis exc.", value: (r) => r.kurtosis_exceso, render: (r) => num(r.kurtosis_exceso, 1) },
-              { key: "dd", label: "MaxDD hist.", value: (r) => r.max_drawdown, render: (r) => pct(r.max_drawdown, 1) },
+              { key: "dd", label: "MaxDD hist.", value: (r) => r.max_drawdown, render: (r) => pct(typeof r.max_drawdown === "number" ? r.max_drawdown : null, 1) },
               { key: "sharpe", label: "Sharpe hist.", value: (r) => r.sharpe, render: (r) => num(r.sharpe, 2) },
             ]}
             rows={data.eda}
