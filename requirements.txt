@@ -6,3 +6,4 @@ statsmodels==0.15.0
 matplotlib==3.11.2
 PyYAML==6.0.5
 tabulate==0.10.0
+cvxpy==1.8.2  # fase 3; wheel cp312 manylinux verificada (CLARABEL incluido)

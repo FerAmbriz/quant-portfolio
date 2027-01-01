@@ -1,0 +1,482 @@
+{
+ "as_of": "2026-12-31",
+ "fetched_at_utc": "2026-12-31T22:22:19.835936+00:00",
+ "universe_mode": "combined",
+ "alignment": {
+  "n_tickers": 46,
+  "n_rows_panel": 4275,
+  "n_rows_complete": 3521,
+  "common_start": "2013-01-02",
+  "common_end": "2026-12-31",
+  "per_ticker": {
+   "SPY": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "QQQ": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "IWM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "DIA": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLK": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLF": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLE": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLV": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLP": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLU": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "GLD": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "TLT": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "IEF": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "SHY": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "VNQ": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "EFA": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "EEM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "DBC": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "AAPL": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "MSFT": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "NVDA": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "AMZN": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "GOOGL": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "META": {
+    "rows": 3676,
+    "first": "2012-05-18",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "AVGO": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "BRK-B": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "JPM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "V": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "MA": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "UNH": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XOM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "COST": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "HD": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "PG": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "JNJ": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "WMT": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "BAC": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "CVX": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "ABBV": {
+    "rows": 3521,
+    "first": "2013-01-02",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "MRK": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "PEP": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "KO": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "CSCO": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "ACN": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "MCD": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "LIN": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   }
+  }
+ },
+ "data_sources": {
+  "yahoo_fresh": 49,
+  "cache": 0,
+  "cache_fallback": 0
+ },
+ "cache_fallback_tickers": [],
+ "max_age_hours": 0.0,
+ "mu_method": "anchor8",
+ "cov_method": "ledoit_wolf",
+ "pca_k_90pct": 19,
+ "optimizer": {
+  "engine": "slsqp",
+  "gamma_l2": 0.02,
+  "gamma_turnover": 0.02,
+  "gamma_entropy": 0.0,
+  "robust_kappa": 1.0,
+  "cvar_alpha": 0.95,
+  "cvar_target_premium": 0.02,
+  "gamma_turnover_cvar": 0.001,
+  "nco_clusters": null
+ },
+ "regime": {
+  "enabled": false,
+  "vol_target_enabled": false,
+  "refit_months": 3,
+  "absorption_window": 252,
+  "absorption_k_frac": 0.2,
+  "sigma_shrink": 0.5,
+  "safe_asset": "SHY",
+  "probs": {
+   "calma": 1.221612831203604e-23,
+   "transicion": 0.0013236262496442522,
+   "estres": 0.9986763737503558
+  },
+  "features": [
+   "logvix",
+   "vol21",
+   "credito_hyg_ief_mom63",
+   "pendiente_tnx_irx",
+   "absorcion"
+  ],
+  "features_omitidas": [],
+  "sigma_target": 0.1
+ },
+ "constraints": {
+  "max_weight_stock": 0.2,
+  "max_weight_etf": 0.35,
+  "sector_cap_stocks": 0.4,
+  "sector_cap": 0.4,
+  "asset_class_caps": {
+   "equity": 0.95,
+   "bonds": 0.8,
+   "long_bonds": 0.5,
+   "gold_commod": 0.4
+  },
+  "min_weight": 0.01,
+  "hrp_min_weight_exempt": true,
+  "sigma_target": 0.1
+ },
+ "seed": 20261229,
+ "rf": 0.04307000160217285,
+ "rf_label": "^IRX \u00faltimo valor 4.31% (serie hist\u00f3rica en backtest)",
+ "config_sha256": "e97d87085c35dbf9f977a5a5d3e61420cd2220cfc02e09a2f80d3999ea0cd71e",
+ "tickers": [
+  "SPY",
+  "QQQ",
+  "IWM",
+  "DIA",
+  "XLK",
+  "XLF",
+  "XLE",
+  "XLV",
+  "XLP",
+  "XLU",
+  "GLD",
+  "TLT",
+  "IEF",
+  "SHY",
+  "VNQ",
+  "EFA",
+  "EEM",
+  "DBC",
+  "AAPL",
+  "MSFT",
+  "NVDA",
+  "AMZN",
+  "GOOGL",
+  "META",
+  "AVGO",
+  "BRK-B",
+  "JPM",
+  "V",
+  "MA",
+  "UNH",
+  "XOM",
+  "COST",
+  "HD",
+  "PG",
+  "JNJ",
+  "WMT",
+  "BAC",
+  "CVX",
+  "ABBV",
+  "MRK",
+  "PEP",
+  "KO",
+  "CSCO",
+  "ACN",
+  "MCD",
+  "LIN"
+ ],
+ "dropped_no_full_history": [],
+ "mc_df_t": 4.99778562007152,
+ "mc_fhs": {
+  "fhs_omega": [
+   1.310715827722323e-06,
+   3.7519978911349407e-06
+  ],
+  "fhs_alpha": [
+   0.0816305154768209,
+   0.1116201231149848
+  ],
+  "fhs_beta": [
+   0.8857836458556084,
+   0.857743564123068
+  ],
+  "fhs_sigma_next": [
+   0.0058389241003340775,
+   0.011111262000708074
+  ],
+  "fhs_metodo": "garch",
+  "fhs_convergio": [
+   true,
+   true
+  ]
+ },
+ "validation": {
+  "dsr_trials": 35,
+  "dsr_trials_sensibilidad": [
+   10,
+   35,
+   100
+  ],
+  "bootstrap_reps": 2000,
+  "block_days": 21,
+  "stationary_mean_block": 21,
+  "no_trade_tau": 0.05,
+  "no_trade_taus_ablacion": [
+   0.02,
+   0.05
+  ],
+  "var_backtest_window": 756,
+  "var_levels": [
+   0.95,
+   0.99
+  ],
+  "evt_threshold_percentile": 0.95,
+  "evt_level": 0.99,
+  "factor_proxies": {
+   "mercado_equity": [
+    "SPY"
+   ],
+   "duracion_bonos": [
+    "IEF",
+    "TLT"
+   ],
+   "commodities_energia": [
+    "DBC",
+    "XLE"
+   ],
+   "defensivos": [
+    "XLP",
+    "XLU"
+   ]
+  },
+  "fhs_method": "garch",
+  "fhs_ewma_lambda": 0.94,
+  "fhs_block_days": 10,
+  "ranking_ic_window": 756
+ },
+ "ranking_ic": {
+  "n_meses": 131,
+  "desde": "2016-01-29",
+  "hasta": "2026-11-30",
+  "ventana_score_dias": 756,
+  "ic_media": -0.005484037256992743,
+  "ic_mediana": 0.025593586185630592,
+  "ic_std": 0.2767559398459349,
+  "icir_anualizado": -0.0686426543545899,
+  "t_stat": -0.22679793385054692,
+  "pct_meses_ic_positivo": 0.549618320610687
+ }
+}

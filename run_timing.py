@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Etapa timing: score de oportunidad de compra + validación walk-forward.
+"""Etapa timing: regímenes y riesgo dinámico + validación walk-forward.
 
-Uso: .venv/bin/python run_timing.py
-Genera reports/<corte>/timing.md (adenda; el report.md v1 queda intacto),
+Uso: .venv/bin/python run_timing.py [--fresh]
+Genera reports/<corte>/timing.md (adenda de regimenes/riesgo dinamico;
+el score 0-100 queda como contexto legado),
 CSVs y gráficas. Investigación educativa; no es asesoría personalizada.
 """
 from __future__ import annotations
@@ -30,15 +31,22 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--fresh", action="store_true",
+                    help="forzar descarga fresca de Yahoo (fallback cache)")
+    args = ap.parse_args()
+    max_age = 0.0 if args.fresh else 20.0
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     np.random.seed(cfg["seed"])
-    prices, closes, context, meta = load_universe(cfg)
+    prices, closes, context, meta = load_universe(cfg, max_age_hours=max_age)
     as_of = meta["as_of"]
     # series extra de estrés (proxies); si una falla se omite y se documenta
     dropped = []
     for t in cfg["timing"]["extra_series"]:
         try:
-            context[t] = fetch_ticker(t, cfg["history_start"])["close"]
+            context[t] = fetch_ticker(t, cfg["history_start"],
+                                      max_age_hours=max_age)["close"]
         except Exception as e:  # noqa: BLE001
             dropped.append(f"{t}: {e}")
         time.sleep(0.15)
@@ -77,9 +85,24 @@ def main():
                      ["tendencia", "contrarian", "regimen", "estres", "estacionalidad"]},
         probs=dict(calma=float(cur["p_calma"]), transicion=float(cur["p_transicion"]),
                    estres=float(cur["p_estres"])),
+        # fase 4: régimen y contexto por separado; score = legado compat
+        regimen=dict(p_calma=float(cur["p_calma"]),
+                     p_transicion=float(cur["p_transicion"]),
+                     p_estres=float(cur["p_estres"]),
+                     puntos=float(cur["regimen"]),
+                     features=hmm_info.get("features"),
+                     features_omitidas=hmm_info.get("features_omitidas")),
+        contexto=dict(tendencia=float(cur["tendencia"]),
+                      contrarian=float(cur["contrarian"]),
+                      contexto=float(cur["contexto"]),
+                      estres=float(cur["estres"]),
+                      estacionalidad=float(cur["estacionalidad"])),
+        score_legado=float(cur["score_legado"]),
         hmm=dict(mu_ann=hmm_info["mu_ann"].tolist(), vol_ann=hmm_info["vol_ann"].tolist(),
                  transicion=hmm_info["A"].tolist(), n_train=int(hmm_info["n_train"])),
         ic_spearman=ic, series_omitidas=dropped,
+        data_sources=meta.get("data_sources"),
+        cache_fallback_tickers=meta.get("cache_fallback_tickers"),
         top_activos=assets.head(10).to_dict("records"),
         bottom_activos=assets.tail(5).to_dict("records"),
     )
@@ -93,8 +116,8 @@ def main():
     ax2 = ax1.twinx()
     ax2.plot(hist.index, hist["score"], color="#1a6", lw=1.6, label="Score")
     ax2.axhline(55, color="#c33", ls="--", lw=1)
-    ax2.set_ylim(0, 100); ax2.set_ylabel("Score oportunidad 0-100")
-    ax1.set_title(f"Score de oportunidad (mensual, walk-forward) y SPY — corte {as_of}")
+    ax2.set_ylim(0, 100); ax2.set_ylabel("Score legado de contexto 0-100")
+    ax1.set_title(f"Score legado de contexto (mensual, walk-forward) y SPY — corte {as_of}")
     fig.tight_layout(); fig.savefig(out / "charts" / "timing_score.png", dpi=130); plt.close(fig)
 
     fig, ax = plt.subplots()
@@ -145,7 +168,7 @@ def main():
     verdict = ("el timing NO aporta alfa fuera de muestra: a lo sumo recorta "
                "volatilidad/drawdown a costa de CAGR, con IC ~0 o negativo y "
                "quintiles no monótonos (Q1 rinde parecido a Q5 a 6m)")
-    md = f"""# Adenda timing — Oportunidad de compra sobre el tiempo (corte {as_of})
+    md = f"""# Adenda regimenes y riesgo dinamico — score legado de contexto (corte {as_of})
 
 > Investigación educativa, no asesoría financiera personalizada. Score con
 > pesos-prior documentados en `config.yaml`, no optimizados en muestra.
@@ -153,7 +176,7 @@ def main():
 > probabilidades filtradas. Series omitidas: {dropped or 'ninguna'}.
 
 ## Lectura actual
-- **Score de oportunidad SPY: {cur['score']:.1f}/100** (percentil histórico {pct_hist:.0f} desde {hist.index[0].date()}).
+- **Score legado de contexto SPY: {cur['score']:.1f}/100** (no es senal de compra demostrada) (percentil histórico {pct_hist:.0f} desde {hist.index[0].date()}).
 - Componentes: tendencia {comp['tendencia']:.0f}, contrarian {comp['contrarian']:.0f},
   régimen {comp['regimen']:.0f}, estrés macro/geo {comp['estres']:.0f},
   estacionalidad {comp['estacionalidad']:.0f}.

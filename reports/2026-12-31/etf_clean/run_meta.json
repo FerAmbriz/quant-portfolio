@@ -1,0 +1,286 @@
+{
+ "as_of": "2026-12-31",
+ "fetched_at_utc": "2026-12-31T22:44:58.790053+00:00",
+ "universe_mode": "etf_clean",
+ "alignment": {
+  "n_tickers": 18,
+  "n_rows_panel": 4275,
+  "n_rows_complete": 4275,
+  "common_start": "2010-01-04",
+  "common_end": "2026-12-31",
+  "per_ticker": {
+   "SPY": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "IWM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "EFA": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "EEM": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "SHY": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "IEF": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "TLT": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "TIP": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "LQD": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "HYG": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "GLD": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "DBC": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "VNQ": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLK": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLF": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLE": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLV": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   },
+   "XLU": {
+    "rows": 4275,
+    "first": "2010-01-04",
+    "last": "2026-12-31",
+    "coverage_in_span": 1.0
+   }
+  }
+ },
+ "data_sources": {
+  "yahoo_fresh": 21,
+  "cache": 0,
+  "cache_fallback": 0
+ },
+ "cache_fallback_tickers": [],
+ "max_age_hours": 0.0,
+ "mu_method": "anchor8",
+ "cov_method": "ledoit_wolf",
+ "pca_k_90pct": 7,
+ "optimizer": {
+  "engine": "slsqp",
+  "gamma_l2": 0.02,
+  "gamma_turnover": 0.02,
+  "gamma_entropy": 0.0,
+  "robust_kappa": 1.0,
+  "cvar_alpha": 0.95,
+  "cvar_target_premium": 0.02,
+  "gamma_turnover_cvar": 0.001,
+  "nco_clusters": null
+ },
+ "regime": {
+  "enabled": false,
+  "vol_target_enabled": false,
+  "refit_months": 3,
+  "absorption_window": 252,
+  "absorption_k_frac": 0.2,
+  "sigma_shrink": 0.5,
+  "safe_asset": "SHY",
+  "probs": {
+   "calma": 3.0328380902086353e-07,
+   "transicion": 0.9996216685520497,
+   "estres": 0.0003780281641412931
+  },
+  "features": [
+   "logvix",
+   "vol21",
+   "credito_hyg_ief_mom63",
+   "pendiente_tnx_irx",
+   "absorcion"
+  ],
+  "features_omitidas": [],
+  "sigma_target": 0.1
+ },
+ "constraints": {
+  "max_weight_stock": 0.2,
+  "max_weight_etf": 0.35,
+  "sector_cap_stocks": 0.4,
+  "sector_cap": 0.4,
+  "asset_class_caps": {
+   "equity": 0.95,
+   "bonds": 0.8,
+   "long_bonds": 0.5,
+   "gold_commod": 0.4
+  },
+  "min_weight": 0.01,
+  "hrp_min_weight_exempt": true,
+  "sigma_target": 0.1
+ },
+ "seed": 20261229,
+ "rf": 0.04307000160217285,
+ "rf_label": "^IRX \u00faltimo valor 4.31% (serie hist\u00f3rica en backtest)",
+ "config_sha256": "e97d87085c35dbf9f977a5a5d3e61420cd2220cfc02e09a2f80d3999ea0cd71e",
+ "tickers": [
+  "SPY",
+  "IWM",
+  "EFA",
+  "EEM",
+  "SHY",
+  "IEF",
+  "TLT",
+  "TIP",
+  "LQD",
+  "HYG",
+  "GLD",
+  "DBC",
+  "VNQ",
+  "XLK",
+  "XLF",
+  "XLE",
+  "XLV",
+  "XLU"
+ ],
+ "dropped_no_full_history": [],
+ "mc_df_t": 5.073169015144301,
+ "mc_fhs": {
+  "fhs_omega": [
+   9.962976737543426e-07,
+   3.7519905042468484e-06
+  ],
+  "fhs_alpha": [
+   0.09387687156349718,
+   0.11162007104436772
+  ],
+  "fhs_beta": [
+   0.8689166163607642,
+   0.8577437025284942
+  ],
+  "fhs_sigma_next": [
+   0.004689958923781787,
+   0.011111265803361681
+  ],
+  "fhs_metodo": "garch",
+  "fhs_convergio": [
+   true,
+   true
+  ]
+ },
+ "validation": {
+  "dsr_trials": 35,
+  "dsr_trials_sensibilidad": [
+   10,
+   35,
+   100
+  ],
+  "bootstrap_reps": 2000,
+  "block_days": 21,
+  "stationary_mean_block": 21,
+  "no_trade_tau": 0.05,
+  "no_trade_taus_ablacion": [
+   0.02,
+   0.05
+  ],
+  "var_backtest_window": 756,
+  "var_levels": [
+   0.95,
+   0.99
+  ],
+  "evt_threshold_percentile": 0.95,
+  "evt_level": 0.99,
+  "factor_proxies": {
+   "mercado_equity": [
+    "SPY"
+   ],
+   "duracion_bonos": [
+    "IEF",
+    "TLT"
+   ],
+   "commodities_energia": [
+    "DBC",
+    "XLE"
+   ],
+   "defensivos": [
+    "XLP",
+    "XLU"
+   ]
+  },
+  "fhs_method": "garch",
+  "fhs_ewma_lambda": 0.94,
+  "fhs_block_days": 10,
+  "ranking_ic_window": 756
+ },
+ "ranking_ic": {
+  "n_meses": 167,
+  "desde": "2013-01-31",
+  "hasta": "2026-11-30",
+  "ventana_score_dias": 756,
+  "ic_media": 0.03467368668236282,
+  "ic_mediana": -0.005159958720330237,
+  "ic_std": 0.3596744763594796,
+  "icir_anualizado": 0.3339496737575157,
+  "t_stat": 1.2458008879384728,
+  "pct_meses_ic_positivo": 0.49700598802395207
+ }
+}

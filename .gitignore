@@ -4,6 +4,7 @@ __pycache__/
 data/raw/
 data/clean/
 reports/*/charts/
+reports/*/*/charts/
 frontend/node_modules/
 frontend/.next/
 frontend/out/

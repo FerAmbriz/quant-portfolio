@@ -1,4 +1,4 @@
-# Sistema Cuantitativo de Portafolios v1 — configuración central
+# Sistema Cuantitativo de Portafolios — configuración central (v1 + v2 fases 1-4)
 # Supuestos por defecto (Fernando puede cambiarlos): capital ilustrativo,
 # perfil moderado, costos 5 bps + slippage 5 bps.
 seed: 20261229
@@ -15,17 +15,68 @@ mc_block_days: 10
 constraints:
   max_weight_stock: 0.20
   max_weight_etf: 0.35
-  sector_cap_stocks: 0.40    # sobre grupos sectoriales de acciones
+  sector_cap_stocks: 0.40    # legado v1 (solo acciones); ver sector_cap
+  # v2 fase 1: topes consolidados. sector_cap agrupa el ETF sectorial con
+  # las acciones del mismo sector (XLK+AAPL+... <= 40%). Los topes por
+  # clase son holgados a propósito (límites de cordura contra degeneración
+  # 100% en una clase, NO ajustados para ganarle a 1/N): su efecto se mide
+  # en reports/ablation_v2.md.
+  sector_cap: 0.40
+  asset_class_caps:
+    equity: 0.95
+    bonds: 0.80
+    long_bonds: 0.50
+    gold_commod: 0.40
+  min_weight: 0.01           # posición mínima si se mantiene (0 o >=1%)
+  hrp_min_weight_exempt: true  # fase 3: podar polvo HRP destruyó Sharpe/turnover (fase 1); topes sí aplican
+  sigma_target: 0.10         # vol objetivo anual; se usa en fase 4 (vol targeting)
 profiles:                    # aversión al riesgo lambda en U = mu - lambda/2 * var
   conservador: 20.0
   moderado: 8.0
   agresivo: 3.0
-etfs: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV, XLP, XLU, GLD, TLT, IEF, SHY, VNQ, EFA, EEM, DBC]
-stocks: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH, XOM, COST,
-         HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO, ACN, MCD, LIN]
+# --- Universos v2 fase 1 -------------------------------------------------
+# universe_mode: universo principal (reporte/frontend). Se mantiene
+# "combined" por comparabilidad con v1 y compatibilidad de latest.json;
+# la corrida semanal ejecuta AMBOS (weekly_universes): combined en
+# reports/<corte>/ y etf_clean en reports/<corte>/etf_clean/.
+# etf_clean: 18 ETFs sin acciones individuales (sin sesgo de supervivencia
+# de mega-caps ni doble exposición SPY/QQQ<->acciones; incluye renta fija
+# SHY/IEF/TLT/TIP/LQD/HYG y oro/materias primas GLD/DBC).
+universe_mode: combined
+weekly_universes: [combined, etf_clean]
+universes:
+  combined:
+    etfs: &etfs_combined [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV, XLP, XLU, GLD, TLT, IEF, SHY, VNQ, EFA, EEM, DBC]
+    stocks: &stocks_combined [AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH, XOM, COST,
+             HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO, ACN, MCD, LIN]
+  etf_clean:
+    etfs: [SPY, IWM, EFA, EEM, SHY, IEF, TLT, TIP, LQD, HYG, GLD, DBC, VNQ, XLK, XLF, XLE, XLV, XLU]
+    stocks: []
+# Alias legado v1 (= combined) para exportador/frontend y código previo.
+etfs: *etfs_combined
+stocks: *stocks_combined
 benchmarks: [SPY, QQQ]
 context_series: ["^VIX", "^TNX", "^IRX"]
+# Clase de activo por ticker (priors fase 2 y topes por clase fase 1).
+# VNQ cuenta como equity (REITs cotizados, volatilidad tipo acción);
+# TIP como bonds; TLT separado como long_bonds por su duración extrema.
+asset_classes:
+  equity: [SPY, QQQ, IWM, DIA, EFA, EEM, VNQ, XLK, XLF, XLE, XLV, XLP, XLU,
+           AAPL, MSFT, NVDA, AMZN, GOOGL, META, AVGO, BRK-B, JPM, V, MA, UNH,
+           XOM, COST, HD, PG, JNJ, WMT, BAC, CVX, ABBV, MRK, PEP, KO, CSCO,
+           ACN, MCD, LIN]
+  bonds: [SHY, IEF, TIP, LQD, HYG]
+  long_bonds: [TLT]
+  gold_commod: [GLD, DBC]
+# Sector consolidado: ETF sectorial y acciones del mismo sector comparten
+# grupo (v2 fase 1). En v1 solo las acciones tenían sector.
 sectors:
+  XLK: Tecnologia
+  XLF: Financiero
+  XLE: Energia
+  XLV: Salud
+  XLP: Consumo basico
+  XLU: Servicios publicos
   AAPL: Tecnologia
   MSFT: Tecnologia
   NVDA: Tecnologia
@@ -54,6 +105,52 @@ sectors:
   HD: Consumo discrecional
   MCD: Consumo discrecional
   LIN: Materiales
+# --- Motor de optimización v2 fase 3 (cvxpy) ----------------------------
+# engine: slsqp (v1, default hasta que la ablación OOS diga otra cosa) |
+# cvxpy. Utilidad cvxpy: w'mu - lam/2 w'Sigma w - gamma_l2||w||2^2
+# - gamma_turnover||w-w_prev_derivado||1 + gamma_entropy*sum(entr(w)).
+# Rejilla de ablación PREDECLARADA (no ajustada a ganarle a 1/N):
+# gamma_turnover en {0, 0.005, 0.02} con gamma_l2=0.02 fijo; la elección
+# entre gammas se hace por turnover/estabilidad (menor turnover sin perder
+# >0.05 de Sharpe puntual vs gamma=0 en ningún universo), no por Sharpe max.
+optimizer:
+  engine: slsqp              # slsqp | cvxpy
+  gamma_l2: 0.02
+  gamma_turnover: 0.02   # elegido en ablación fase 3 por turnover/estabilidad (ver ablation_v2.md)
+  gamma_entropy: 0.0         # opcional, apagada (aislar L2/turnover)
+  robust_kappa: 1.0          # SOCP: -kappa||Sigma_mu^1/2 w||, Sigma_mu=(1-shrink)^2 Sigma/años
+  cvar_alpha: 0.95
+  cvar_target_premium: 0.02  # mean-CVaR: w'mu >= rf + 2pp
+  gamma_turnover_cvar: 0.001 # escala diaria del CVaR (~2%): 0.001*L1
+  nco_clusters: null         # null = round(sqrt(N)) clusters por correlación
+# --- Estimación mu/Sigma v2 fase 2 ---------------------------------------
+# Defaults = v1 (anchor8 + Ledoit-Wolf). Las opciones v2 solo pasan a
+# default si la ablación OOS (reports/ablation_v2.md) las apoya en AMBOS
+# universos (Sharpe perfil_moderado mayor e IC95 pareado vs baseline sin
+# pérdidas claras); si no, quedan como opciones documentadas.
+estimation:
+  mu_method: anchor8         # anchor8 | class_priors | black_litterman
+  cov_method: ledoit_wolf    # ledoit_wolf | mp_denoised | ewma_denoised | garch_denoised
+  anchor_shrink: 0.7
+  momentum_weight: 0.02
+  priors_premium:            # mu_prior = rf + prima por clase
+    equity: 0.05
+    bonds: 0.01
+    long_bonds: 0.015
+    gold_commod: 0.005
+  compression:               # tanh suave en vez de clip duro [-2%,16%]
+    method: tanh
+    scale: 0.08
+    clip: [-0.02, 0.16]
+  bl:
+    delta: 2.5               # aversión al riesgo en Pi = delta Sigma w_ref
+    tau: 0.05
+    reference: equal         # equal | class | risk_parity
+    class_weights: {equity: 0.60, bonds: 0.25, long_bonds: 0.05, gold_commod: 0.10}
+    views: momentum          # momentum | none
+    view_scale: 0.02
+    view_clip: 0.04
+  ewma_halflife: 60
 timing:                      # oportunidad de compra (priors, NO optimizados en muestra)
   hmm_states: 3
   weights: {tendencia: 0.25, contrarian: 0.20, regimen: 0.25, estres: 0.20, estacionalidad: 0.10}
@@ -61,3 +158,65 @@ timing:                      # oportunidad de compra (priors, NO optimizados en 
   seasonality_shrink_k: 24
   score_start: "2013-01-01"
   extra_series: ["^VIX3M", "HYG", "LQD", "DX-Y.NYB", "CL=F", "^FVX"]
+# --- Régimen HMM multivariado v2 fase 4 ----------------------------------
+# Features causales: log-VIX, vol21 SPY, momentum 63d HYG/IEF (fallback
+# HYG/LQD u omitir documentado), pendiente TNX-IRX, absorption ratio
+# Kritzman (ventana 252d, top 20% eigenvalores de la correlación).
+# Probabilidades FILTRADAS, refit trimestral expanding, estandarización
+# solo con pasado. Sigma_t=sum p_k Sigma_k (Sigma_k ponderada por p
+# filtradas históricas, encogida 50% a la Sigma base). Vol targeting
+# s=min(1, sigma_target/sigma_p_hat), resto a SHY (overlay: puede
+# superar el tope de SHY en estrés, documentado).
+# Criterio de adopción PREDECLARADO antes de ablacionar: habilitar por
+# default solo si en AMBOS universos mejora MaxDD >=1pp o baja vol
+# >=0.5pp, sin perder >0.03 de Sharpe puntual ni subir turnover
+# >0.3 anual vs perfil_moderado. Si no, queda opcional apagado.
+regime:
+  enabled: false             # Sigma por régimen en perfiles (default)
+  vol_target_enabled: false  # overlay vol targeting (default)
+  refit_months: 3
+  absorption_window: 252
+  absorption_k_frac: 0.2
+  sigma_shrink: 0.5
+  safe_asset: SHY
+# --- Validación/riesgo v2 fase 5 -----------------------------------------
+# DSR (Bailey & Lopez de Prado): penaliza el Sharpe por el numero de
+# configuraciones evaluadas en la ablacion v1/v2. Conteo documentado
+# (configuraciones distintas cuyo Sharpe OOS se inspecciono):
+#   v1: 9 optimizadores/perfiles + 2 benchmarks buy&hold = 11
+#   fase 2: 2 combos BL (mp/ewma) x 6 estrategias = 12 nuevas
+#   fase 3: cvxpy gamma {0,0.005,0.02} + robusto + mean-CVaR + NCO
+#           + HRP exento min_weight = 7
+#   fase 4: regimen / vol-target / ambos = 3
+#   fase 5: no-trade tau {2%,5%} = 2
+#   total = 35. Las reglas de timing (familia separada, no seleccion de
+#   portafolio) no entran; sensibilidad con N=100 en el reporte.
+# No-trade zones: rebalancear solo si max|w_derivado - w_objetivo| > tau.
+# Rejilla PREDECLARADA tau en {0, 2%, 5%} sobre perfil_moderado; criterio
+# de adopcion fijado antes de correr: adoptar el menor tau que en AMBOS
+# universos reduzca el turnover anual >=25% sin perder >0.02 de Sharpe
+# ni empeorar MaxDD >1pp vs tau=0. Si ninguno cumple, default tau=0.
+validation:
+  dsr_trials: 35
+  dsr_trials_sensibilidad: [10, 35, 100]
+  bootstrap_reps: 2000
+  block_days: 21               # block bootstrap pareado (v1)
+  stationary_mean_block: 21    # Politis-Romano, longitudes geometricas
+  no_trade_tau: 0.05           # ADOPTADO fase 5: tau=5% cumple el criterio
+                               # predeclared en ambos universos (turnover
+                               # -43%/-53%, Sharpe +0.006/+0.065, MaxDD
+                               # +1.09pp/-0.54pp); tau=2% no llega a -25%
+  no_trade_taus_ablacion: [0.02, 0.05]
+  var_backtest_window: 756     # dias previos para pronostico VaR causal
+  var_levels: [0.95, 0.99]
+  evt_threshold_percentile: 0.95  # umbral POT sobre perdidas diarias
+  evt_level: 0.99
+  factor_proxies:              # regresion de atribucion (descriptiva)
+    mercado_equity: [SPY]
+    duracion_bonos: [IEF, TLT]
+    commodities_energia: [DBC, XLE]
+    defensivos: [XLP, XLU]
+  fhs_method: garch            # garch | ewma (residuos estandarizados)
+  fhs_ewma_lambda: 0.94
+  fhs_block_days: 10
+  ranking_ic_window: 756       # ventana causal del score en cada fin de mes

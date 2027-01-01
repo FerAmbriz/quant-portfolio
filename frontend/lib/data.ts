@@ -29,6 +29,7 @@ export interface BacktestRow {
   estrategia: string; cagr: Num; vol: Num; sharpe: Num; sortino: Num;
   max_drawdown: Num; calmar: Num; ret_acumulado: Num;
   rotacion_mensual_media: Num; estabilidad_pesos: Num;
+  turnover_anual?: Num; pct_rebalanceos_sin_operar?: Num;
   sharpe_diff_vs_ew?: Num; ic95_lo?: Num; ic95_hi?: Num;
 }
 export interface RankingRow {
@@ -54,6 +55,11 @@ export interface Latest {
     config_sha256?: string; mc_df_t?: Num;
     etfs: string[]; stocks: string[]; benchmarks: string[];
     costos_bps: Num; fuente_datos: string;
+    universe_mode?: string; weekly_universes?: string[];
+    no_trade_tau?: Num; dsr_trials?: Num;
+    fetched_at_utc?: string;
+    data_sources?: Record<string, number> | null;
+    cache_fallback_tickers?: string[] | null;
   };
   perfiles: Cartera[];
   optimizadores: Cartera[];
@@ -104,6 +110,57 @@ export interface Latest {
       p_estres: (number | null)[]; spy: (number | null)[];
     };
   };
+  v2?: BloqueV2;
+}
+
+export interface FilaAblacion {
+  etapa: string; estrategia: string; sharpe: Num; cagr: Num; vol: Num;
+  max_dd: Num; calmar: Num; turnover_anual: Num;
+  pos_gt_1pct_ultimo: Num; ic95_lo: Num; ic95_hi: Num;
+  dsr?: Num; breakeven_bps_vs_ew?: Num;
+  [k: string]: unknown;
+}
+export interface BloqueUniverso {
+  as_of: string | null;
+  fetched_at_utc?: string | null;
+  data_sources?: Record<string, number> | null;
+  cache_fallback_tickers?: string[] | null;
+  perfiles: Cartera[]; optimizadores: Cartera[]; motores: Cartera[];
+  backtest_rolling: BacktestRow[];
+  backtest_expanding?: BacktestRow[];
+  factores?: Record<string, Num | string>[];
+  riesgo: Record<string, unknown> | null;
+  montecarlo: MonteCarlo[];
+  validacion: {
+    dsr_trials?: Num;
+    dsr?: Record<string, Num | string>[];
+    stationary_vs_ew?: Record<string, Num | string>[];
+    breakeven_vs_ew?: Record<string, Record<string, Num | string>>;
+    var_backtest_oos_moderado?: Record<string, Num | string>[];
+    evt_oos_moderado?: Record<string, Num | string>;
+    evt_pot_ventana_moderado?: Record<string, Num | string>;
+    factores_por_perfil?: Record<string, {
+      alfa_anual: Num; r2: Num; vol_anual: Num; n_dias: Num;
+      factores: Record<string, { beta: Num; share_varianza: Num }>;
+      pca_var_explicada_cum?: Num[];
+    }>;
+    ranking_ic?: Record<string, Num | string>;
+    pesos_oos_resumen?: Record<string, Record<string, Num>>;
+    no_trade_tau?: Num;
+    [k: string]: unknown;
+  } | null;
+  regimen: {
+    enabled?: boolean; vol_target_enabled?: boolean;
+    probs?: Record<string, Num>; features?: string[];
+    features_omitidas?: string[]; sigma_target?: Num; error?: string;
+    [k: string]: unknown;
+  } | null;
+  ranking_ic: Record<string, Num | string> | null;
+}
+export interface BloqueV2 {
+  defaults: Record<string, unknown>;
+  universos: { combined: BloqueUniverso | null; etf_clean: BloqueUniverso | null };
+  ablacion: { filas: FilaAblacion[]; resumen_fase5: unknown };
 }
 
 export const data = raw as unknown as Latest;
@@ -161,6 +218,28 @@ export const ETIQUETAS: Record<string, string> = {
   petroleo_shock: "Shock petrolero",
   dolar: "Dólar",
   curva_10a_3m: "Curva 10 años − 3 meses",
+  fhs_garch: "FHS (GARCH)",
+  perfil_moderado_cvxpy: "Moderado cvxpy (γ turnover)",
+  robusto_moderado: "Robusto SOCP (κ=1)",
+  mean_cvar: "Mean-CVaR 95%",
+  nco: "NCO (clusters)",
+  perfil_moderado_regime: "Moderado + Σ régimen",
+  perfil_moderado_voltarget: "Moderado + vol targeting",
+  perfil_moderado_regime_voltarget: "Moderado + régimen + vol target",
+  etf_clean_rolling: "etf_clean · rodante",
+  mercado_equity: "Mercado equity (SPY)",
+  duracion_bonos: "Duración bonos (IEF/TLT)",
+  commodities_energia: "Commodities/energía (DBC/XLE)",
+  defensivos: "Defensivos (XLP/XLU)",
+  idiosincratico_residuo: "Idiosincrásico (residuo)",
+  historico: "Histórico",
+  parametrico_normal: "Paramétrico normal",
+  mp_denoised: "Marchenko-Pastur denoised",
+  ewma_denoised: "EWMA + correlación denoised",
+  garch_denoised: "GARCH + correlación denoised",
+  cvxpy_g0: "Moderado cvxpy γ=0",
+  cvxpy_g005: "Moderado cvxpy γ=0.005",
+  cvxpy_g02: "Moderado cvxpy γ=0.02",
   muestral: "Muestral",
   ledoit_wolf: "Ledoit-Wolf",
   ewma: "EWMA (vida media 60 días)",

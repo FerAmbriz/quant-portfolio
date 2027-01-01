@@ -1,6 +1,8 @@
 """Optimizadores de portafolio (scipy SLSQP con gradientes analíticos).
 
-Long-only, totalmente invertido, topes por activo y por sector (acciones).
+Long-only, totalmente invertido, topes por activo y —v2 fase 1— topes
+consolidados por sector (ETF sectorial + acciones del mismo sector) y por
+clase de activo, más posición mínima (0 o >= min_weight) como post-proceso.
 HRP implementado según López de Prado (2016).
 """
 from __future__ import annotations
@@ -12,28 +14,163 @@ from scipy.optimize import minimize
 from scipy.spatial.distance import squareform
 
 
+def _etf_set(cfg) -> set:
+    out = set(cfg.get("etfs", []))
+    for u in (cfg.get("universes") or {}).values():
+        out.update(u.get("etfs", []))
+    return out
+
+
 def _bounds(tickers, cfg):
-    etfs = set(cfg["etfs"])
+    etfs = _etf_set(cfg)
     return [(0.0, cfg["constraints"]["max_weight_etf"] if t in etfs
              else cfg["constraints"]["max_weight_stock"]) for t in tickers]
 
 
-def _sector_constraints(tickers, cfg):
-    cap = cfg["constraints"]["sector_cap_stocks"]
+def cap_groups(tickers, cfg) -> list[tuple[str, list[int], float]]:
+    """Grupos con tope consolidado (v2 fase 1): (nombre, índices, tope).
+
+    - Sector: ETF sectorial + acciones del mismo sector comparten tope
+      (sector_cap; en v1 solo sumaban las acciones, así que XLK 35% +
+      acciones tech 40% podía dar 75% en tecnología).
+    - Clase de activo: equity/bonds/long_bonds/gold_commod con topes
+      holgados de config (asset_class_caps).
+    Un grupo que cubre TODO el universo se excluye: su tope (<1) seria
+    incompatible con suma=1 (p. ej. sleeve solo_acciones, todo equity
+    con tope de clase 95%: el tope no puede morder ahi)."""
+    cons = cfg["constraints"]
+    groups: list[tuple[str, list[int], float]] = []
+    n = len(tickers)
     sectors = cfg.get("sectors", {})
-    cons = []
+    cap_sec = cons.get("sector_cap", cons.get("sector_cap_stocks", 1.0))
     for sec in sorted(set(sectors.values())):
         idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
-        if len(idx) > 1:
-            cons.append({"type": "ineq",
-                         "fun": lambda w, idx=idx: cap - w[idx].sum(),
-                         "jac": lambda w, idx=idx: -np.isin(np.arange(len(w)), idx).astype(float)})
+        if idx and len(idx) < n:
+            groups.append((f"sector:{sec}", idx, float(cap_sec)))
+    class_caps = cons.get("asset_class_caps", {}) or {}
+    for cls, members in (cfg.get("asset_classes", {}) or {}).items():
+        if cls not in class_caps:
+            continue
+        member_set = set(members)
+        idx = [i for i, t in enumerate(tickers) if t in member_set]
+        if idx and len(idx) < n:
+            groups.append((f"clase:{cls}", idx, float(class_caps[cls])))
+    return groups
+
+
+def _group_constraints(tickers, cfg):
+    cons = []
+    for _name, idx, cap in cap_groups(tickers, cfg):
+        if len(idx) == len(tickers):
+            continue  # grupo = todo el universo: suma 1, tope debe ser >=1
+        cons.append({"type": "ineq",
+                     "fun": lambda w, idx=idx, cap=cap: cap - w[idx].sum(),
+                     "jac": lambda w, idx=idx: -np.isin(
+                         np.arange(len(w)), idx).astype(float)})
     return cons
+
+
+# compatibilidad: nombre v1
+_sector_constraints = _group_constraints
+
+
+def _apply_caps(w: np.ndarray, tickers, cfg, fixed_zero=None) -> np.ndarray:
+    """Proyección iterativa sobre topes por activo Y por grupo consolidado
+    (sector/clase): recorta excesos y redistribuye solo a activos con
+    espacio en todos sus topes. HRP crudo no conoce restricciones."""
+    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
+    groups = cap_groups(tickers, cfg)
+    out = np.clip(w, 0, None)
+    if fixed_zero is not None:
+        out = np.where(fixed_zero, 0.0, out)  # podadas por min_weight: no resucitan
+    if out.sum() <= 0:
+        raise RuntimeError("Pesos sin masa positiva para proyectar")
+    out = out / out.sum()
+    for _ in range(500):
+        excess = 0.0
+        over = np.clip(out - caps, 0, None)
+        excess += over.sum(); out -= over
+        for _name, idx, cap in groups:
+            tot = out[idx].sum()
+            if tot > cap + 1e-12:
+                cut = (tot - cap) * out[idx] / tot
+                out[idx] -= cut; excess += cut.sum()
+        if excess < 1e-12:
+            break
+        room = np.clip(caps - out, 0, None)
+        if fixed_zero is not None:
+            # antes de escalar por grupo: si no, el espacio de los podados
+            # aplasta el de los supervivientes del mismo grupo
+            room = np.where(fixed_zero, 0.0, room)
+        # escalar el espacio de cada grupo a su margen restante (varias
+        # pasadas porque un activo pertenece a sector y clase a la vez)
+        for _ in range(10):
+            changed = False
+            for _name, idx, cap in groups:
+                room_grp = cap - out[idx].sum()
+                if room[idx].sum() > room_grp + 1e-15:
+                    room[idx] *= max(room_grp, 0.0) / room[idx].sum() \
+                        if room[idx].sum() > 0 else 0.0
+                    changed = True
+            if not changed:
+                break
+        room = np.clip(room, 0, None)
+        if room.sum() <= 1e-12:
+            raise RuntimeError("Sin espacio para redistribuir bajo topes "
+                               "(¿topes de grupo incompatibles con suma 1?)")
+        out += excess * room / room.sum()
+    return out / out.sum()
+
+
+def apply_min_weight(w: np.ndarray, tickers, cfg) -> np.ndarray:
+    """Posición mínima (v2 fase 1): pesos en (0, min_weight) se podan a 0
+    y su masa se redistribuye bajo topes. Es un post-proceso documentado,
+    no una restricción mixta-entera (eso sería fase 3 con cvxpy)."""
+    min_w = float(cfg["constraints"].get("min_weight", 0.0) or 0.0)
+    out = np.clip(np.asarray(w, dtype=float), 0, None)
+    out = out / out.sum()
+    if min_w <= 0:
+        return _apply_caps(out, tickers, cfg)
+    w0 = out.copy()
+    pruned = np.zeros(len(out), dtype=bool)
+    exempt = np.zeros(len(out), dtype=bool)  # restauradas por factibilidad
+    for _ in range(4 * len(out) + 10):
+        small = (out > 0) & (out < min_w - 1e-12) & ~exempt
+        if small.any():
+            pruned |= small
+            if pruned.all():
+                raise RuntimeError("min_weight incompatible: todas las "
+                                   "posiciones quedarían podadas")
+            out = np.where(pruned, 0.0, out)
+        try:
+            # redistribuir bajo topes sin resucitar podadas (fixed_zero)
+            out = _apply_caps(out, tickers, cfg, fixed_zero=pruned)
+        except RuntimeError:
+            if not pruned.any():
+                raise
+            # min_weight cede ante la factibilidad de topes: si los
+            # supervivientes no pueden sumar 1 bajo topes (p. ej. todo lo
+            # demás era <1% y el sector superviviente tiene tope 40%), se
+            # restaura la podada de mayor peso original y se reintenta.
+            idx = int(np.argmax(np.where(pruned, w0, -np.inf)))
+            pruned[idx] = False
+            exempt[idx] = True
+            out[idx] = min_w
+            continue
+        if not ((out > 0) & (out < min_w - 1e-12) & ~exempt).any():
+            break
+    return out
+
+
+def _finalize(w, tickers, cfg):
+    """Post-proceso común: topes consolidados + posición mínima. Si nada
+    muerde, es (casi) identidad."""
+    return apply_min_weight(np.asarray(w, dtype=float), tickers, cfg)
 
 
 def _solve(obj, jac, n, tickers, cfg):
     cons = [{"type": "eq", "fun": lambda w: w.sum() - 1,
-             "jac": lambda w: np.ones_like(w)}] + _sector_constraints(tickers, cfg)
+             "jac": lambda w: np.ones_like(w)}] + _group_constraints(tickers, cfg)
     res = minimize(obj, np.full(n, 1 / n), jac=jac, bounds=_bounds(tickers, cfg),
                    constraints=cons, method="SLSQP",
                    options={"maxiter": 500, "ftol": 1e-10})
@@ -43,7 +180,7 @@ def _solve(obj, jac, n, tickers, cfg):
     w = np.clip(res.x, 0, None)
     if not np.isfinite(w).all() or w.sum() <= 0:
         raise RuntimeError("Optimización SLSQP devolvió pesos no finitos o suma <= 0")
-    return w / w.sum()
+    return _finalize(w / w.sum(), tickers, cfg)
 
 
 def min_variance(mu, cov, tickers, cfg):
@@ -145,63 +282,15 @@ def hrp(mu, cov, tickers, cfg):
             w[c2] *= 1 - alpha
     out = np.zeros(len(tickers))
     out[w.index.values] = w.values
-    # topes por activo (redistribución iterativa original)
-    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
-    for _ in range(50):
-        excess = np.clip(out - caps, 0, None).sum()
-        if excess < 1e-10:
-            break
-        out = np.minimum(out, caps)
-        room = caps - out
-        out += excess * room / room.sum()
-    out = out / out.sum()
-    # solo si algún sector viola su tope se proyecta sobre ambos topes;
-    # así el cambio no altera pesos cuando el tope sectorial no muerde
-    cap_sec = cfg["constraints"]["sector_cap_stocks"]
-    sectors = cfg.get("sectors", {})
-    for sec in set(sectors.values()):
-        idx = [i for i, t in enumerate(tickers) if sectors.get(t) == sec]
-        if out[idx].sum() > cap_sec + 1e-9:
-            return _apply_caps(out, tickers, cfg)
-    return out
-
-
-def _apply_caps(w: np.ndarray, tickers, cfg) -> np.ndarray:
-    """Proyección iterativa sobre topes por activo Y por sector (acciones):
-    recorta excesos y redistribuye solo a activos con espacio en ambos
-    topes. HRP crudo no conoce restricciones; sin esto podía violar el
-    tope sectorial que sí cumplen los demás optimizadores."""
-    caps = np.array([b[1] for b in _bounds(tickers, cfg)])
-    cap_sec = cfg["constraints"]["sector_cap_stocks"]
-    sectors = cfg.get("sectors", {})
-    groups = {}
-    for i, t in enumerate(tickers):
-        if sectors.get(t):
-            groups.setdefault(sectors[t], []).append(i)
-    out = np.clip(w, 0, None)
-    out = out / out.sum()
-    for _ in range(200):
-        excess = 0.0
-        over = np.clip(out - caps, 0, None)
-        excess += over.sum(); out -= over
-        for idx in groups.values():
-            tot = out[idx].sum()
-            if tot > cap_sec + 1e-12:
-                cut = (tot - cap_sec) * out[idx] / tot
-                out[idx] -= cut; excess += cut.sum()
-        if excess < 1e-12:
-            break
-        room = caps - out
-        for idx in groups.values():
-            room_sec = cap_sec - out[idx].sum()
-            if room_sec < room[idx].sum():
-                room[idx] *= max(room_sec, 0) / room[idx].sum() \
-                    if room[idx].sum() > 0 else 0
-        room = np.clip(room, 0, None)
-        if room.sum() <= 1e-12:
-            raise RuntimeError("HRP: sin espacio para redistribuir bajo topes")
-        out += excess * room / room.sum()
-    return out / out.sum()
+    # v2 fase 3: HRP EXENTO de min_weight (constraints.hrp_min_weight_exempt,
+    # default true): la ablación fase 1 mostró que podar el polvo <1% de
+    # 46 activos cada mes rompe la jerarquía (Sharpe 0.831->0.437, turnover
+    # 0.522->1.263). HRP es por construcción diversificación en muchas
+    # posiciones pequeñas; los topes consolidados SÍ se aplican. Los
+    # perfiles utility/cvxpy sí quedan sin polvo (aceptación fase 3).
+    if cfg["constraints"].get("hrp_min_weight_exempt", True):
+        return _apply_caps(out / out.sum(), tickers, cfg)
+    return _finalize(out, tickers, cfg)
 
 
 OPTIMIZERS = {

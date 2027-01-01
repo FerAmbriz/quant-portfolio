@@ -1,4 +1,4 @@
-"""Reporte semanal en markdown (secciones A-H de la especificación, v1)."""
+"""Reporte semanal en markdown (secciones A-H v1 + I validación v2)."""
 from __future__ import annotations
 
 import numpy as np
@@ -22,9 +22,11 @@ def table(df: pd.DataFrame, pct_cols=(), d=2) -> str:
 
 
 def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
-                 mc, ranking, bt, eda, diag, run_meta, dropped) -> str:
+                 mc, ranking, bt, eda, diag, run_meta, dropped,
+                 universe_mode="combined", validacion=None) -> str:
     L = []
-    L.append(f"# Informe semanal — Sistema Cuantitativo de Portafolios (v1)")
+    L.append(f"# Informe semanal — Sistema Cuantitativo de Portafolios "
+             f"(universo {universe_mode})")
     L.append(f"\n**Corte de datos:** {as_of} · **Capital de referencia (ilustrativo):** "
              f"${cfg['capital_usd']:,} USD · **Tasa libre de riesgo:** {run_meta['rf_label']} · "
              f"**Semilla:** {cfg['seed']}")
@@ -32,7 +34,13 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
              "personalizada ni una recomendación de compra/venta. Ningún rendimiento "
              "está garantizado; los rendimientos esperados son estimaciones de modelo "
              "con incertidumbre alta.")
-    L.append("\n> ⚠️ **Sesgo de supervivencia/selección:** las acciones del universo son "
+    if universe_mode == "etf_clean":
+        L.append("\n> Universo **etf_clean** (v2 fase 1): solo ETFs, sin "
+                 "acciones individuales; no hay sesgo de supervivencia de "
+             "mega-caps ni doble exposición SPY/QQQ↔acciones, pero la "
+                 "elección de estos 18 ETFs también se hizo con retrospectiva.")
+    if universe_mode != "etf_clean":
+        L.append("\n> ⚠️ **Sesgo de supervivencia/selección:** las acciones del universo son "
              "mega-caps y defensivas conocidas *hoy*, elegidas con retrospectiva. Eso "
              "infla los backtests frente a lo que un inversionista habría elegido en el "
              "pasado. Interpreta el walk-forward como cota optimista, no como promesa. "
@@ -89,12 +97,15 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     L.append("\n![Correlaciones](charts/correlations.png)")
 
     L.append("\n## E. Simulaciones Monte Carlo — método")
-    L.append(f"Tres métodos: normal multivariada, t-Student multivariada "
-             f"(df≈{run_meta.get('mc_df_t', float('nan')):.1f} estimado por kurtosis) y "
-             "block bootstrap pareado (bloques de 10 días) recentrado al mismo "
-             "retorno esperado (portafolio y SPY) que normal y t: solo difiere "
-             "la forma de la distribución, no la media. La t y el bootstrap "
-             "capturan colas pesadas que la normal ignora; compara sus p5.")
+    L.append(f"Cuatro métodos: normal multivariada, t-Student multivariada "
+             f"(df≈{run_meta.get('mc_df_t', float('nan')):.1f} estimado por kurtosis), "
+             "block bootstrap pareado (bloques de 10 días) y FHS (residuos "
+             "estandarizados GARCH(1,1) remuestreados en bloques con "
+             "volatilidad dinámica, fase 5), todos recentrados al mismo "
+             "retorno esperado (portafolio y SPY): solo difiere la forma/"
+             "dinámica, no la media. La t, el bootstrap y FHS capturan "
+             "colas y clustering que la normal ignora; compara sus p5 y "
+             "prob. de pérdida.")
 
     L.append("\n## F. Validación de modelos (walk-forward fuera de muestra)")
     if bt:
@@ -128,17 +139,100 @@ def build_report(cfg, out, as_of, alloc, stats_df, weights_df, risk, stress,
     L.append("\nScore documentado en `src/ranking.py`; categorías por reglas "
              "explícitas. No es una lista de compra: es insumo del optimizador.")
 
+    if validacion:
+        L.append("\n## I. Validación v2 (fase 5): DSR, costos, VaR, EVT, factores, IC")
+        L.append("Veredictos de ablación v2 completos en "
+                 "`reports/ablation_v2.md`: 1/N sigue ganando en Sharpe en "
+                 "ambos universos y ningún default de complejidad se adoptó "
+                 "sin evidencia OOS (BL/cvxpy/HMM quedan como opciones; "
+                 "cvxpy gamma_turnover=0.02 y NCO son candidatos).")
+        if validacion.get("dsr"):
+            dsr_df = pd.DataFrame(validacion["dsr"]).set_index("estrategia")
+            cols = [c for c in ["sharpe_anual", "sr0_anual", "dsr", "psr_vs_0",
+                                "skew", "kurtosis_exceso", "dsr_n10",
+                                "dsr_n100"] if c in dsr_df.columns]
+            L.append(f"\n### Deflated Sharpe Ratio (N={validacion.get('dsr_trials')} "
+                     "configuraciones evaluadas, conteo en config.yaml)")
+            L.append(table(dsr_df[cols]))
+            L.append("DSR = prob. de que el Sharpe verdadero supere el máximo "
+                     "esperado por azar tras N ensayos (SR0). <0.95 no es "
+                     "concluyente tras selección múltiple; no corrige sesgo "
+                     "de supervivencia.")
+        if validacion.get("breakeven_vs_ew"):
+            be_df = pd.DataFrame(validacion["breakeven_vs_ew"]).T
+            pesos = pd.DataFrame(validacion.get("pesos_oos_resumen", {})).T
+            if len(pesos):
+                be_df["turnover_anual"] = pesos["turnover_anual"]
+                be_df["pct_sin_operar"] = pesos["pct_rebalanceos_sin_operar"]
+            L.append("\n### Turnover anualizado y costo breakeven vs 1/N (bps/nocional)")
+            L.append(table(be_df[[c for c in ["turnover_anual", "pct_sin_operar",
+                                              "breakeven_bps_vs_ew",
+                                              "sharpe_bruto"] if c in be_df]]))
+            L.append("Breakeven negativo = ni a costo cero alcanza a 1/N en "
+                     "Sharpe (requeriría subsidio). Series de pesos OOS por "
+                     "estrategia en `weights_oos/`.")
+        if validacion.get("stationary_vs_ew"):
+            st_df = pd.DataFrame(validacion["stationary_vs_ew"]).set_index("estrategia")
+            L.append("\n### IC95 ΔSharpe vs 1/N: bootstrap estacionario (Politis-Romano)")
+            L.append(table(st_df))
+        if validacion.get("var_backtest_oos_moderado"):
+            vb = pd.DataFrame(validacion["var_backtest_oos_moderado"])
+            L.append("\n### Backtest de VaR causal (Kupiec / Christoffersen, OOS moderado)")
+            L.append(table(vb[["metodo", "nivel", "n_pronosticos", "excepciones",
+                               "excepciones_esperadas", "tasa_excepciones",
+                               "kupiec_p", "christoffersen_p_ind",
+                               "cobertura_condicional_p"]],
+                           pct_cols=("tasa_excepciones",)))
+            L.append("Pronóstico de cada día solo con la ventana previa "
+                     "(sin look-ahead). p<0.05 rechaza cobertura/independencia.")
+        evt = validacion.get("evt_pot_ventana_moderado") or {}
+        if evt and "var99_evt_1d" in evt:
+            L.append(f"\n### EVT POT-GPD (ventana actual, moderado): umbral "
+                     f"{pct(evt['umbral_perdida'],2)} (p{evt['percentil_umbral']*100:.0f}), "
+                     f"{evt['n_excedencias']} excedencias, xi={evt['xi_forma']:.3f}, "
+                     f"beta={evt['beta_escala']:.4f}; VaR99 EVT "
+                     f"{pct(evt['var99_evt_1d'],2)} / CVaR99 EVT "
+                     f"{pct(evt['cvar99_evt_1d'],2)} vs histórico "
+                     f"{pct(evt['var99_hist_1d'],2)}/{pct(evt['cvar99_hist_1d'],2)}.")
+        fac = (validacion.get("factores_por_perfil") or {}).get(
+            cfg["profile_default"])
+        if fac:
+            fac_df = pd.DataFrame(fac["factores"]).T
+            L.append(f"\n### Atribución por factores (perfil actual, descriptiva; "
+                     f"R²={fac['r2']:.2f}, alfa anual {pct(fac['alfa_anual'])})")
+            L.append(table(fac_df, pct_cols=("share_varianza",)))
+            L.append("Shares de varianza firmados (beta·Cov(f,r_p)/Var(r_p)); "
+                     "suman R², residuo idiosincrásico 1−R². Proxies: SPY, "
+                     "IEF/TLT, DBC/XLE, XLP/XLU. Pesos actuales sobre la "
+                     "ventana: no es atribución OOS.")
+        ic = validacion.get("ranking_ic") or {}
+        if ic.get("n_meses"):
+            L.append(f"\n### IC/ICIR del ranking (cross-sectional mensual, causal): "
+                     f"IC medio {ic['ic_media']:.3f}, mediana {ic['ic_mediana']:.3f}, "
+                     f"ICIR anualizado {ic['icir_anualizado']:.2f}, t={ic['t_stat']:.2f}, "
+                     f"{ic['n_meses']} meses ({ic['desde']}..{ic['hasta']}), "
+                     f"{pct(ic['pct_meses_ic_positivo'],0)} meses IC>0. "
+                     "Score de fin de mes vs retorno del mes siguiente, sin "
+                     "look-ahead; descriptivo, no alfa demostrada si t<2.")
+
     L.append("\n## Apéndice: diagnóstico de covarianza y EDA")
     L.append(table(diag))
     nonnormal = int((eda.jb_p < 0.05).sum())
     L.append(f"\nJarque-Bera rechaza normalidad en {nonnormal}/{len(eda)} activos "
              "(p<0.05): las colas pesadas son la norma, de ahí t-Student y bootstrap. "
              "Tabla EDA completa en `eda.csv`.")
-    L.append("\n## Limitaciones v1")
-    L.append("- Rendimiento esperado = media histórica encogida + tilt momentum; "
-             "es el insumo más frágil del sistema.\n"
-             "- Sin factores Fama-French, GARCH/DCC ni regímenes HMM (v2).\n"
+    L.append("\n## Limitaciones (v2)")
+    L.append("- Rendimiento esperado = media histórica encogida + tilt momentum "
+             "(default v1; Black-Litterman ablacionado sin adopción); es el "
+             "insumo más frágil del sistema.\n"
+             "- Factores = proxies ETF (no Fama-French); GARCH univariado en "
+             "FHS/híbridos (sin DCC); HMM de régimen con etiquetas frágiles "
+             "calma/transición y defaults apagados tras ablación.\n"
+             "- Una sola trayectoria histórica OOS; DSR corrige selección "
+             "múltiple, no sesgo de supervivencia ni régimen futuro.\n"
              "- Datos Yahoo gratuitos, sin validación cruzada con segunda fuente.\n"
              "- Sin impuestos ni restricciones de bróker; costos simplificados.\n"
-             "- Sesgo de supervivencia y doble exposición SPY/QQQ ↔ mega-caps.")
+             "- Sesgo de supervivencia y doble exposición SPY/QQQ ↔ mega-caps "
+             "en combined; etf_clean lo evita pero sus 18 ETFs también se "
+             "eligieron con retrospectiva.")
     return "\n".join(L)

@@ -1,0 +1,29 @@
+{
+ "var95_hist_1d": 0.00953077203976644,
+ "cvar95_hist_1d": 0.014285957540414345,
+ "var99_hist_1d": 0.015988659150332495,
+ "cvar99_hist_1d": 0.022845528682612894,
+ "var95_param_1d": 0.010034950712222167,
+ "cvar95_param_1d": 0.012701957394003375,
+ "var99_param_1d": 0.014384621115932297,
+ "cvar99_param_1d": 0.016547452164956258,
+ "ulcer_index": 2.7144628346597415,
+ "downside_dev_anual": 0.07388842534168755,
+ "tracking_error_vs_spy": 0.13363044070039182,
+ "beta_vs_spy": 0.3788055628971586,
+ "evt_pot_ventana": {
+  "umbral_perdida": 0.00953077203976644,
+  "percentil_umbral": 0.95,
+  "n": 1260,
+  "n_excedencias": 63,
+  "nivel": 0.99,
+  "xi_forma": 0.17589710438850759,
+  "beta_escala": 0.003908439026663072,
+  "exceso_medio_sobre_umbral": 0.0047551855006479045,
+  "var99_evt_1d": 0.016801874055815208,
+  "cvar99_evt_1d": 0.02309648222261504,
+  "var99_hist_1d": 0.015988659150332495,
+  "cvar99_hist_1d": 0.022845528682612894,
+  "nota": "xi>0 cola pesada tipo Pareto"
+ }
+}

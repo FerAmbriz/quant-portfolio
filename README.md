@@ -1,76 +1,136 @@
-# Sistema Cuantitativo de Portafolios — v1
+# Sistema Cuantitativo de Portafolios — v2
 
 Pipeline de investigación cuantitativa y optimización de portafolios.
 **Educativo/de investigación; no es asesoría financiera personalizada.**
 Sin operaciones reales automáticas.
 
+**Veredicto v2 (ablación fases 1-5, `reports/ablation_v2.md`):** equal
+weight (1/N) sigue ganando en Sharpe fuera de muestra en ambos universos
+(combined 0.960 y etf_clean 0.623 en la ablación tau=0; con no-trade
+adoptado, 0.981/0.642) y **ningún método de complejidad lo superó de
+forma significativa** (IC95 block/estacionario incluyen 0; en etf_clean
+ningún DSR llega a 0.95 tras 35 ensayos). Los defaults se quedan en v1
+donde faltó evidencia. Solo entraron dos cambios con evidencia: HRP
+exento de posición mínima (fase 3) y zona no-trade τ=5% (fase 5).
+Candidatos no demostrados: cvxpy γ_turnover=0.02 y NCO.
+Corrida fase 6 (corte 2026-12-31, descarga fresca sin fallback,
+no-trade τ=5%): combined 1/N Sharpe OOS 0.978 vs moderado 0.753;
+etf_clean 1/N 0.595 vs moderado 0.557 (OOS semanal etf_clean desde
+2013 y combined desde 2016: no comparable entre universos; la
+comparación con OOS común es la ablación).
+
 ## Uso
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python run_weekly.py            # pipeline completo
+.venv/bin/python run_weekly.py            # pipeline completo, ambos universos
+.venv/bin/python run_weekly.py --fresh    # fuerza descarga Yahoo (fallback caché)
 .venv/bin/python run_weekly.py --skip-backtest
-.venv/bin/python run_timing.py            # score de oportunidad + HMM
-.venv/bin/python tests/smoke.py           # verificaciones de cordura
-.venv/bin/python tests/smoke_timing.py
+.venv/bin/python run_timing.py            # regímenes/riesgo dinámico + score legado
+.venv/bin/python tests/smoke.py           # verificaciones + unitarios v2
+.venv/bin/python tests/smoke_timing.py    # sin look-ahead (truncamiento)
+.venv/bin/python scripts/check_weights.py # suma/topes/sin polvo en perfiles
 .venv/bin/python scripts/export_frontend_data.py  # -> frontend/data/latest.json
+.venv/bin/python scripts/ablation_v2.py --phase 5 # ablación por fase (lenta)
 ```
-Salida en `reports/<fecha-corte>/`: `report.md`, tablas CSV, gráficos PNG,
-`run_meta.json` (corte, semilla, hash de config). Datos crudos cacheados en
-`data/raw/`, limpios en `data/clean/` (Yahoo Finance, adjclose).
+Salida en `reports/<fecha-corte>/` (combined) y
+`reports/<fecha-corte>/etf_clean/`: `report.md` (secciones A-I),
+tablas CSV, `weights_oos/` (serie de pesos por estrategia),
+`validation.json` (DSR, estacionario, breakeven, backtest VaR, EVT,
+factores, IC ranking), gráficos PNG y `run_meta.json` (corte, semilla,
+hash de config, parámetros v2). Datos crudos cacheados en `data/raw/`,
+limpios en `data/clean/` (Yahoo Finance, adjclose).
 
-## Módulos (`src/`)
-- `data` ingesta/validación · `stats_eda` EDA y pruebas · `covariance`
-  mu con shrinkage+momentum y covarianzas muestral/Ledoit-Wolf/EWMA ·
-  `optimize` min-var, max-Sharpe, risk parity, HRP, max-diversificación,
-  perfiles por utilidad con entropía · `risk` VaR/CVaR, estrés ·
-  `montecarlo` normal/t-Student/block bootstrap recentrado al mismo mu
-  (50k) · `backtest` walk-forward con deriva de pesos, costo por nocional
-  operado, rf ^IRX histórica sin look-ahead, perfiles e IC95 pareado vs 1/N
-  · `ranking` score y categorías ·
-  `report` informe A–H.
+## Universos (v2 fase 1)
+La corrida semanal ejecuta **ambos** universos (`weekly_universes`):
+- `combined` (principal, alimenta las claves v1 de `latest.json`):
+  18 ETFs + 28 acciones, en `reports/<corte>/`. Comparable con v1;
+  lleva sesgo de supervivencia y doble exposición SPY/QQQ↔mega-caps.
+- `etf_clean`: 18 ETFs sin acciones (SPY, IWM, EFA, EEM, SHY, IEF, TLT,
+  TIP, LQD, HYG, GLD, DBC, VNQ, XLK, XLF, XLE, XLV, XLU), en
+  `reports/<corte>/etf_clean/`. Referencia limpia para juzgar métodos
+  (aunque sus 18 ETFs también se eligieron con retrospectiva).
+`--universe combined|etf_clean|both` selecciona. Topes consolidados:
+sector (ETF sectorial + acciones del sector) ≤40%, clase de activo
+holgada, posición mínima 1% (0 o ≥1%, HRP exento), σ_target=10%.
 
-## Supuestos v1 (editables en `config.yaml`)
-Capital ilustrativo 100,000 USD; perfil moderado; máx. 20% acción / 35% ETF;
-sector (acciones) ≤40% (también en HRP); costos (5+5) bps por operación sobre Σ|w_objetivo − w_derivado|; mu encogida 70% hacia
-ancla 8% + tilt momentum 12-1, techo 16%.
+## Arquitectura y defaults v2
+Seleccionable en `config.yaml`; **defaults = v1 salvo evidencia OOS**
+(registro y criterios pre-declarados en `reports/ablation_v2.md`):
 
-## Limitaciones conocidas
-Sesgo de supervivencia en acciones (mega-caps de hoy), doble exposición
-SPY/QQQ ↔ mega-caps, datos gratuitos sin segunda fuente, sin factores/GARCH
-(v2; el HMM entró vía timing), sin impuestos.
+| Pieza | Default | Opciones ablacionadas |
+|---|---|---|
+| μ | `anchor8` (media encogida 70% a 8% + momentum 12-1, techo 16%) | priors por clase, Black-Litterman (Π=δΣw_ref, views momentum, Ω=diag(τPΣP')), compresión tanh |
+| Σ | `ledoit_wolf` | Marchenko-Pastur denoised, híbridos EWMA/GARCH(1,1)+correlación denoised, diagnóstico PCA |
+| Motor | `slsqp` (utilidad+entropía) | cvxpy utilidad −γ_L2‖w‖²−γ_turn‖w−w_prev‖₁ (γ_turn=0.02 elegido por turnover), robusto SOCP κ=1, mean-CVaR 95%, NCO por clusters |
+| Régimen | apagado | HMM multivariado filtrado (log-VIX, vol21, crédito HYG/IEF, curva, absorción), Σ_t=Σ p_kΣ_k, vol targeting s=min(1,10%/σ_p) a SHY |
+| Rebalanceo | no-trade τ=5% | τ∈{0,2%,5%} ablacionado; operar solo si max\|w_deriv−w_obj\|>τ |
+| Validación | DSR N=35, bootstrap estacionario, breakeven vs 1/N | conteo de ensayos documentado en config |
+| Riesgo | VaR hist/param + EVT POT-GPD + factores proxy | backtest causal Kupiec/Christoffersen |
+| Monte Carlo | normal/t/bootstrap/FHS GARCH (50k, mismo μ) | FHS EWMA opcional |
+| Ranking | score documentado + IC/ICIR causal | IC≈0: diagnóstico, no señal |
 
-## Timing / oportunidad de compra (2026-12-30)
-`src/timing.py` + `run_timing.py`: score 0-100 mensual (tendencia, contrarian,
-régimen HMM 3 estados (features log-VIX + volatilidad realizada 21d) con EM propio y probabilidades filtradas, estrés
-macro/geopolítico por proxies de mercado, estacionalidad encogida), validación
-walk-forward vs buy&hold/DCA y adenda `reports/<corte>/timing.md`.
-Veredicto primera corrida (2013-2026): sin alfa de timing fuera de muestra;
-recorta drawdown a costa de CAGR. Tests: `tests/smoke_timing.py`.
+Módulos (`src/`): `data` ingesta/validación · `stats_eda` EDA/pruebas ·
+`covariance` μ/Σ v1+v2 · `optimize` SLSQP/HRP/topes · `optimize_cvxpy`
+cvxpy/robusto/mean-CVaR/NCO · `regime` HMM multivariado/Σ régimen/vol
+target · `timing` score legado + HMM · `risk` VaR/EVT/factores/estrés ·
+`montecarlo` normal/t/bootstrap/FHS · `backtest` walk-forward con
+deriva, no-trade, DSR, bootstrap estacionario, breakeven · `ranking`
+score + IC · `report` informe A-I.
+
+## Supuestos (editables en `config.yaml`)
+Capital ilustrativo 100,000 USD; perfil moderado (λ=8; conservador 20,
+agresivo 3); máx. 20% acción / 35% ETF; costos (5+5) bps sobre
+Σ|w_objetivo − w_derivado|; semilla 20261229; rf ^IRX histórica causal
+en backtest. Ningún rendimiento esperado está garantizado.
+
+## Regímenes y score legado (antes "timing/oportunidad")
+`src/regime.py` + `src/timing.py` + `run_timing.py`: probabilidades de
+régimen filtradas (nunca suavizadas, refit trimestral expanding) y score
+0-100 de contexto con pesos-prior. **Veredicto: sin alfa fuera de
+muestra demostrada** (IC ~0 o negativo, quintiles no monótonos; escalar
+exposición recorta drawdown a costa de CAGR). Se reporta como contexto
+de riesgo, no como señal de compra. Tests de truncamiento en
+`tests/smoke_timing.py`.
 
 ## Frontend y despliegue (GitHub Pages)
 Sitio público: https://ferambriz.github.io/quant-portfolio/
-`frontend/` es una app Next.js (export estático, `basePath=/quant-portfolio`)
-que renderiza solo salidas del pipeline desde `frontend/data/latest.json`,
-generado por `scripts/export_frontend_data.py` a partir de `reports/<corte>/`.
-Desarrollo local:
+`frontend/` es Next.js (export estático, `basePath=/quant-portfolio`)
+que renderiza solo `frontend/data/latest.json`. El JSON conserva las
+claves v1 y añade el bloque `v2` (defaults, ambos universos con
+motores, validación fase 5, ablación fases 1-5); el exportador tolera
+reportes v1 sin bloque v2 y la página degrada a v1 si el JSON es viejo.
 ```bash
 cd frontend && npm ci && BASE_PATH= npm run dev   # http://localhost:3000
 BASE_PATH=/quant-portfolio npm run build          # export en frontend/out/
 ```
 
 ## Automatización (GitHub Actions)
-- `.github/workflows/ci.yml`: en cada push a `main` y PR corre los smoke
-  tests (pipeline + timing sin look-ahead), el exportador y el build del
-  frontend.
+- `.github/workflows/ci.yml`: en push a `main` y PR corre smoke tests
+  (pipeline + timing sin look-ahead + unitarios v2 con cvxpy), el
+  exportador y el build del frontend. Python 3.12; `cvxpy==1.8.2` tiene
+  wheel manylinux cp312 (CLARABEL incluido), verificado en fase 3.
 - `.github/workflows/deploy.yml`: al cambiar `frontend/**` en `main`
-  reconstruye y despliega en GitHub Pages con los datos ya commiteados.
-- `.github/workflows/weekly.yml`: **viernes 22:30 UTC** (tras el cierre de
-  EE. UU.) y manual (`workflow_dispatch`): descarga datos frescos de Yahoo
-  (sin caché en el repo), corre `run_weekly.py` + `run_timing.py`, smoke
-  tests, exporta `latest.json`, commitea `reports/` + datos (auditoría) y
-  despliega el sitio actualizado.
-- Ojo: GitHub pausa los workflows programados en repos públicos tras 60
-  días sin actividad; un push o un run manual los reactiva. Yahoo puede
-  limitar IPs de Actions: el fetcher reintenta con backoff y, si una serie
-  de contexto/timing falla, se omite y se documenta.
+  reconstruye y despliega en GitHub Pages con los datos commiteados.
+- `.github/workflows/weekly.yml`: **viernes 22:30 UTC** y manual:
+  descarga datos frescos de Yahoo (sin caché en el repo), corre
+  `run_weekly.py` (ambos universos) + `run_timing.py`, smoke tests,
+  exporta `latest.json`, commitea `reports/` + datos y despliega.
+  **Runtime medido (2026-12-31, local 1.5 CPU):** `run_weekly.py
+  --fresh` 27m34s (ambos universos, 8 walk-forwards) + `run_timing.py
+  --fresh` 1m22s + smoke ~26s + build ~15s. El timeout del workflow es
+  60 min: cabe, pero con margen justo si Yahoo va lento o Actions
+  rinde menos por núcleo; subirlo a 90 min es la mitigación barata.
+  Si Yahoo limita IPs de Actions, el fetcher reintenta con backoff,
+  cae a caché si existe (registrado en `run_meta.json:data_sources`)
+  y las series de contexto que fallen se omiten y documentan.
+- Ojo: GitHub pausa los workflows programados en repos públicos tras
+  60 días sin actividad; un push o un run manual los reactiva.
+
+## Limitaciones conocidas
+Sesgo de supervivencia en combined (etf_clean lo evita, con selección
+retrospectiva de ETFs), doble exposición SPY/QQQ↔mega-caps, una sola
+trayectoria OOS (DSR corrige selección, no supervivencia ni régimen
+futuro), μ frágil, factores proxy ETF (no Fama-French), GARCH
+univariado sin DCC, etiquetas de régimen frágiles, EVT con pocas
+excedencias, datos gratuitos sin segunda fuente, sin impuestos.
