@@ -1,6 +1,6 @@
 {
  "as_of": "2026-12-31",
- "fetched_at_utc": "2027-01-02T00:35:45.834632+00:00",
+ "fetched_at_utc": "2027-01-02T02:58:02.646932+00:00",
  "universe_mode": "etf_clean",
  "alignment": {
   "n_tickers": 18,
@@ -149,9 +149,9 @@
   "sigma_shrink": 0.5,
   "safe_asset": "SHY",
   "probs": {
-   "calma": 0.002475708316213698,
-   "transicion": 2.7420590603488267e-05,
-   "estres": 0.9974968710931827
+   "calma": 0.0024759924156289837,
+   "transicion": 2.74074671317157e-05,
+   "estres": 0.9974966001172393
   },
   "features": [
    "logvix",
@@ -203,27 +203,27 @@
   "XLU"
  ],
  "dropped_no_full_history": [],
- "mc_df_t": 5.073166951239681,
+ "mc_df_t": 5.073164754236602,
  "mc_fhs": {
   "fhs_omega": [
-   9.962982703291413e-07,
-   3.7520022346918397e-06
+   9.962962918894887e-07,
+   3.752029964711851e-06
   ],
   "fhs_alpha": [
-   0.09387718754950865,
-   0.11162017552977993
+   0.0938771354085493,
+   0.11162045098417958
   ],
   "fhs_beta": [
-   0.868916328845943,
-   0.8577434644940343
+   0.8689164145477437,
+   0.8577429501133164
   ],
   "fhs_sigma_next": [
-   0.004689958741118549,
-   0.011111259541809028
+   0.0046899577119319585,
+   0.01111124869553416
   ],
-  "fhs_escala_vol_portafolio": 1.030668733319971,
-  "fhs_vol_incondicional_antes_anual": 0.08214585329435083,
-  "fhs_sigma_next_escalada_anual": 0.07673409825870445,
+  "fhs_escala_vol_portafolio": 1.030668565160983,
+  "fhs_vol_incondicional_antes_anual": 0.08214580878050502,
+  "fhs_sigma_next_escalada_anual": 0.07673406890024702,
   "fhs_metodo": "garch",
   "fhs_convergio": [
    true,
@@ -231,7 +231,7 @@
   ]
  },
  "mc_align_vol_model": true,
- "mc_escala_bootstrap_vol": 0.995750200870138,
+ "mc_escala_bootstrap_vol": 0.9957501993719264,
  "extras_fallos": {},
  "validation": {
   "registry_path": "reports/experiment_registry.jsonl",

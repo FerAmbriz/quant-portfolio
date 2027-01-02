@@ -22,7 +22,7 @@
 | binaria_score   |   0.0976 |   0.1263 |   0.6251 |  -0.2331 |          1.8897 |             0.0985 |          0.7926 |        nan |           nan |
 | tendencia_200ma |   0.0735 |   0.1272 |   0.4471 |  -0.2453 |          1.2445 |             0.1752 |          0.8178 |        nan |           nan |
 | dca_fijo        | nan      | nan      | nan      | nan      |          1.6828 |           nan      |        nan      |     137000 |        367539 |
-| dca_score       | nan      | nan      | nan      | nan      |          1.6708 |           nan      |        nan      |     145313 |        388094 |
+| dca_score       | nan      | nan      | nan      | nan      |          1.6707 |           nan      |        nan      |     145312 |        388093 |
 
 **Veredicto honesto:** el timing NO aporta alfa fuera de muestra: a lo sumo recorta volatilidad/drawdown a costa de CAGR, con IC ~0 o negativo y quintiles no monótonos (Q1 rinde parecido a Q5 a 6m) (Sharpe escala 0.67 vs buy&hold
 0.66; CAGR 10.9% vs 13.3%; maxDD
@@ -50,7 +50,7 @@ IC de Spearman score→forward: 1m -0.05, 3m -0.09, 6m -0.07
 |   mes |   n |   media |   mediana |   pct_positivo |   t_stat |   media_encogida |
 |------:|----:|--------:|----------:|---------------:|---------:|-----------------:|
 |     1 |  16 |  0.0136 |    0.0169 |         0.625  |   1.3353 |           0.0054 |
-|     2 |  17 |  0.0108 |    0.0278 |         0.5882 |   1.1742 |           0.0045 |
+|     2 |  17 |  0.0108 |    0.0278 |         0.5882 |   1.1741 |           0.0045 |
 |     3 |  17 |  0.0062 |    0.0181 |         0.7059 |   0.5228 |           0.0026 |
 |     4 |  17 |  0.0175 |    0.0099 |         0.7647 |   1.485  |           0.0073 |
 |     5 |  17 |  0.0075 |    0.0141 |         0.7647 |   0.7527 |           0.0031 |
