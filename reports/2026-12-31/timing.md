@@ -8,7 +8,7 @@
 ## Lectura actual
 - **Score legado de contexto SPY: 48.3/100** (no es senal de compra demostrada) (percentil histórico 29 desde 2015-07-31).
 - Componentes: tendencia 56, contrarian 45,
-  régimen 30, estrés macro/geo 59,
+  régimen 30, estrés macro/geo 60,
   estacionalidad 58.
 - Régimen HMM: calma 0.0%, transición 0.1%,
   estrés 99.9%. Estados (μ anual / vol anual):
@@ -22,7 +22,7 @@
 | binaria_score   |   0.0976 |   0.1263 |   0.6251 |  -0.2331 |          1.8897 |             0.0985 |          0.7926 |        nan |           nan |
 | tendencia_200ma |   0.0735 |   0.1272 |   0.4471 |  -0.2453 |          1.2445 |             0.1752 |          0.8178 |        nan |           nan |
 | dca_fijo        | nan      | nan      | nan      | nan      |          1.6828 |           nan      |        nan      |     137000 |        367539 |
-| dca_score       | nan      | nan      | nan      | nan      |          1.6707 |           nan      |        nan      |     145312 |        388093 |
+| dca_score       | nan      | nan      | nan      | nan      |          1.6708 |           nan      |        nan      |     145313 |        388094 |
 
 **Veredicto honesto:** el timing NO aporta alfa fuera de muestra: a lo sumo recorta volatilidad/drawdown a costa de CAGR, con IC ~0 o negativo y quintiles no monótonos (Q1 rinde parecido a Q5 a 6m) (Sharpe escala 0.67 vs buy&hold
 0.66; CAGR 10.9% vs 13.3%; maxDD
@@ -65,24 +65,24 @@ IC de Spearman score→forward: 1m -0.05, 3m -0.09, 6m -0.07
 ## Score por activo (top 10 / bottom 5)
 | ticker   |   score |   tendencia |   contrarian |   drawdown |   mom_12_1 |   rsi |
 |:---------|--------:|------------:|-------------:|-----------:|-----------:|------:|
-| KO       |   57.47 |       92.31 |        45.93 |      -0.06 |       0.37 | 43.71 |
-| MRK      |   56.83 |       85.85 |        50.83 |      -0.11 |       0.36 | 45.7  |
-| AAPL     |   56.46 |       88.33 |        45.88 |      -0.06 |       0.29 | 44.1  |
-| ABBV     |   56.13 |       95.36 |        35.46 |      -0.03 |       0.28 | 52.44 |
-| CVX      |   55.81 |       93.17 |        36.59 |      -0.08 |       0.45 | 60.09 |
-| XOM      |   55.36 |       84.96 |        44.6  |      -0.12 |       0.38 | 57.76 |
-| JNJ      |   55.28 |       78.49 |        52.27 |      -0.1  |       0.31 | 42.59 |
-| XLV      |   55.28 |       86.85 |        41.81 |      -0.05 |       0.18 | 48.37 |
-| COST     |   55.26 |       90.46 |        37.21 |      -0.05 |       0.29 | 50.96 |
-| PG       |   55.07 |       92.7  |        33.49 |      -0.03 |       0.23 | 49.75 |
+| KO       |   57.49 |       92.31 |        45.93 |      -0.06 |       0.37 | 43.71 |
+| MRK      |   56.86 |       85.85 |        50.83 |      -0.11 |       0.36 | 45.7  |
+| AAPL     |   56.49 |       88.33 |        45.88 |      -0.06 |       0.29 | 44.1  |
+| ABBV     |   56.16 |       95.36 |        35.46 |      -0.03 |       0.28 | 52.44 |
+| CVX      |   55.84 |       93.17 |        36.59 |      -0.08 |       0.45 | 60.09 |
+| XOM      |   55.39 |       84.96 |        44.6  |      -0.12 |       0.38 | 57.76 |
+| JNJ      |   55.3  |       78.49 |        52.27 |      -0.1  |       0.31 | 42.59 |
+| XLV      |   55.3  |       86.85 |        41.81 |      -0.05 |       0.18 | 48.37 |
+| COST     |   55.29 |       90.46 |        37.21 |      -0.05 |       0.29 | 50.96 |
+| PG       |   55.1  |       92.7  |        33.49 |      -0.03 |       0.23 | 49.75 |
 
 | ticker   |   score |   tendencia |   contrarian |   drawdown |   mom_12_1 |   rsi |
 |:---------|--------:|------------:|-------------:|-----------:|-----------:|------:|
-| MCD      |   45.89 |       53.5  |        36.54 |      -0.13 |      -0.09 | 62.98 |
-| GOOGL    |   44.67 |       21.92 |        69.96 |      -0.3  |      -0.04 | 46.75 |
-| BAC      |   43.2  |       16.27 |        69.64 |      -0.27 |      -0.1  | 44.5  |
-| NVDA     |   43.16 |        8.31 |        79.42 |      -0.44 |      -0.16 | 42.58 |
-| GLD      |   42.93 |        9.71 |        76.51 |      -0.34 |      -0.17 | 40.75 |
+| MCD      |   45.91 |       53.5  |        36.54 |      -0.13 |      -0.09 | 62.98 |
+| GOOGL    |   44.7  |       21.92 |        69.96 |      -0.3  |      -0.04 | 46.75 |
+| BAC      |   43.23 |       16.27 |        69.64 |      -0.27 |      -0.1  | 44.5  |
+| NVDA     |   43.19 |        8.31 |        79.42 |      -0.44 |      -0.16 | 42.58 |
+| GLD      |   42.96 |        9.71 |        76.51 |      -0.34 |      -0.17 | 40.75 |
 
 ## Limitantes
 - Las etiquetas de régimen HMM son inestables entre reentrenamientos y el
